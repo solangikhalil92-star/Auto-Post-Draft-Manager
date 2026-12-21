@@ -1,3 +1,590 @@
-html
-head
-hello world
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101827">
+<title>Auto Post Draft Manager</title>
+<style>
+:root{
+ --bg:#0b1120;--panel:#121c2e;--panel2:#18253a;
+ --border:#26354c;--text:#edf3ff;--muted:#91a1b8;
+ --blue:#4385ff;--green:#20c997;--orange:#ffb454;
+}
+*{box-sizing:border-box}
+body{
+ margin:0;background:var(--bg);color:var(--text);
+ font-family:Inter,Segoe UI,Arial,sans-serif;
+}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+.layout{display:flex;min-height:100vh}
+.sidebar{
+ width:250px;background:#0e1727;border-right:1px solid var(--border);
+ padding:25px 17px;flex-shrink:0;
+}
+.brand{display:flex;align-items:center;gap:11px;margin-bottom:35px}
+.logo{
+ width:40px;height:40px;border-radius:12px;
+ display:grid;place-items:center;background:#2869dd;
+ font-size:21px;font-weight:800;
+}
+.brand h2{font-size:16px;margin:0}
+.brand small{color:var(--muted);font-size:11px}
+.nav-label{font-size:10px;color:#74849c;letter-spacing:1.5px;margin:25px 10px 10px}
+.nav{
+ display:flex;align-items:center;gap:12px;padding:12px;
+ border-radius:9px;color:#aebbd0;font-size:13px;
+ margin:4px 0;cursor:pointer;
+}
+.nav:hover,.nav.active{background:#1d3458;color:white}
+.nav.active{border-left:3px solid var(--blue)}
+.main{flex:1;min-width:0}
+.topbar{
+ height:72px;border-bottom:1px solid var(--border);
+ display:flex;align-items:center;justify-content:space-between;
+ padding:0 30px;background:#101827;
+}
+.topbar h3{font-size:15px;margin:0}
+.status{font-size:11px;color:var(--orange)}
+.content{padding:30px;max-width:1450px;margin:auto}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.heading h1{font-size:25px;margin:0 0 8px}
+.muted{color:var(--muted);font-size:13px}
+.button{
+ border:0;border-radius:8px;padding:11px 17px;
+ color:white;background:var(--blue);font-weight:600;font-size:12px;
+}
+.button:hover{filter:brightness(1.12)}
+.button.secondary{background:#26364d}
+.button.green{background:#148a6a}
+.button:disabled{opacity:.5;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin:25px 0}
+.card{
+ background:var(--panel);border:1px solid var(--border);
+ border-radius:12px;padding:19px;
+}
+.stat-label{font-size:12px;color:var(--muted)}
+.stat{font-size:28px;font-weight:750;margin:13px 0 5px}
+.stat-note{font-size:11px;color:#8495ad}
+.section{margin-top:24px}
+.section-title{font-size:15px;font-weight:700;margin:0 0 16px}
+.two{display:grid;grid-template-columns:1.3fr 1fr;gap:17px}
+.field{margin-bottom:16px}
+label{display:block;font-size:12px;color:#bdc9da;margin-bottom:8px}
+input,select,textarea{
+ width:100%;padding:12px;background:#0d1728;
+ color:white;border:1px solid #30415b;border-radius:8px;
+ outline:none;font-size:13px;
+}
+input:focus,select:focus,textarea:focus{border-color:var(--blue)}
+textarea{min-height:105px;resize:vertical}
+select option{background:#121c2e}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:550px}
+th,td{text-align:left;padding:14px 10px;border-bottom:1px solid var(--border);font-size:12px}
+th{color:#93a5bd;font-weight:600}
+td{color:#d7e1ef}
+.empty{text-align:center;padding:28px;color:var(--muted);font-size:12px}
+.tag{padding:5px 9px;border-radius:20px;font-size:10px;background:#203b36;color:#54dcb1}
+.connection{
+ display:flex;align-items:center;justify-content:space-between;
+ gap:12px;flex-wrap:wrap;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--orange);display:inline-block;margin-right:7px}
+.page{display:none}
+.page.active{display:block}
+.mobile-menu{display:none;background:none;color:white;border:0;font-size:22px}
+.notice{padding:13px;border:1px solid #67512e;background:#292317;color:#f4c879;border-radius:8px;font-size:12px;line-height:1.6}
+.footer{text-align:center;color:#65748a;font-size:11px;padding:35px}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:700px){
+ .sidebar{display:none;position:fixed;z-index:10;top:0;bottom:0;left:0}
+ .sidebar.open{display:block}
+ .mobile-menu{display:block}
+ .topbar{padding:0 16px}
+ .content{padding:20px 15px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .card{padding:14px}
+ .two{grid-template-columns:1fr}
+ .heading h1{font-size:21px}
+ .form-row{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="sidebar" id="sidebar">
+ <div class="brand">
+  <div class="logo">A</div>
+  <div>
+   <h2>Auto Post Draft</h2>
+   <small>MANAGER</small>
+  </div>
+ </div>
+
+ <div class="nav-label">WORKSPACE</div>
+ <div class="nav active" data-page="dashboard">▦ Dashboard</div>
+ <div class="nav" data-page="research">⌕ Topic Research</div>
+ <div class="nav" data-page="writer">✎ Draft Creator</div>
+ <div class="nav" data-page="drafts">▤ Saved Drafts</div>
+
+ <div class="nav-label">BLOGGER</div>
+ <div class="nav" data-page="blogs">◉ Connected Blogs</div>
+ <div class="nav" data-page="categories">▧ Categories</div>
+
+ <div class="nav-label">SETTINGS</div>
+ <div class="nav" data-page="settings">⚙ Settings</div>
+</aside>
+
+<main class="main">
+<header class="topbar">
+ <div style="display:flex;align-items:center;gap:13px">
+  <button class="mobile-menu" id="menu">☰</button>
+  <h3>Auto Post Draft Manager</h3>
+ </div>
+ <div class="status">● Draft-only mode</div>
+</header>
+
+<div class="content">
+
+<!-- DASHBOARD -->
+<section class="page active" id="dashboard">
+ <div class="heading">
+  <div>
+   <h1>Dashboard</h1>
+   <div class="muted">Manage your Blogger content workflow.</div>
+  </div>
+  <button class="button" data-go="writer">+ Create Draft</button>
+ </div>
+
+ <div class="grid">
+  <div class="card">
+   <div class="stat-label">Connected Blogs</div>
+   <div class="stat" id="blogCount">0</div>
+   <div class="stat-note">Blogger accounts</div>
+  </div>
+  <div class="card">
+   <div class="stat-label">Saved Drafts</div>
+   <div class="stat" id="draftCount">0</div>
+   <div class="stat-note">Stored content drafts</div>
+  </div>
+  <div class="card">
+   <div class="stat-label">Research Topics</div>
+   <div class="stat" id="topicCount">0</div>
+   <div class="stat-note">Saved research ideas</div>
+  </div>
+  <div class="card">
+   <div class="stat-label">Published Posts</div>
+   <div class="stat">0</div>
+   <div class="stat-note">Automatic publishing disabled</div>
+  </div>
+ </div>
+
+ <div class="two">
+  <div class="card">
+   <h3 class="section-title">Recent Drafts</h3>
+   <div id="recentDrafts" class="empty">No drafts created yet.</div>
+  </div>
+  <div class="card">
+   <h3 class="section-title">Blogger Connection</h3>
+   <div class="connection">
+    <div>
+     <div style="font-size:13px;margin-bottom:8px">Google Blogger API</div>
+     <div class="muted"><span class="dot"></span>Not connected</div>
+    </div>
+    <button class="button secondary" data-go="blogs">Configure</button>
+   </div>
+   <hr style="border:0;border-top:1px solid var(--border);margin:20px 0">
+   <div class="notice">Posts are saved as drafts. No automatic publishing will take place.</div>
+  </div>
+ </div>
+</section>
+
+<!-- TOPIC RESEARCH -->
+<section class="page" id="research">
+ <div class="heading">
+  <div>
+   <h1>Topic Research</h1>
+   <div class="muted">Find content ideas and evaluate keyword competition.</div>
+  </div>
+ </div>
+
+ <div class="card section">
+  <div class="field">
+   <label>Research Topic / Seed Keyword</label>
+   <input id="seedKeyword" placeholder="e.g. Best free online SEO tools">
+  </div>
+  <div class="form-row">
+   <div class="field">
+    <label>Target Blog</label>
+    <select id="researchBlog"><option value="">Select blog</option></select>
+   </div>
+   <div class="field">
+    <label>Content Category</label>
+    <input id="researchCategory" placeholder="SEO, Technology, News...">
+   </div>
+  </div>
+  <button class="button" id="researchBtn">Save Research Idea</button>
+  <p class="muted" style="margin-top:15px">Live keyword volume and competition analysis will be enabled after research service integration.</p>
+ </div>
+
+ <div class="card section">
+  <h3 class="section-title">Saved Research Ideas</h3>
+  <div id="researchList" class="empty">No research ideas saved.</div>
+ </div>
+</section>
+
+<!-- DRAFT CREATOR -->
+<section class="page" id="writer">
+ <div class="heading">
+  <div>
+   <h1>Draft Creator</h1>
+   <div class="muted">Prepare content for your selected Blogger website.</div>
+  </div>
+ </div>
+
+ <div class="card section">
+  <div class="field">
+   <label>Post Title</label>
+   <input id="postTitle" placeholder="Enter SEO-friendly article title">
+  </div>
+  <div class="form-row">
+   <div class="field">
+    <label>Select Blog</label>
+    <select id="postBlog"><option value="">Select blog</option></select>
+   </div>
+   <div class="field">
+    <label>Category / Blogger Label</label>
+    <input id="postCategory" placeholder="Enter category">
+   </div>
+  </div>
+  <div class="field">
+   <label>Target Keyword</label>
+   <input id="postKeyword" placeholder="Enter primary keyword">
+  </div>
+  <div class="field">
+   <label>Article Content</label>
+   <textarea id="postContent" style="min-height:260px" placeholder="Write or paste your article content here..."></textarea>
+  </div>
+  <div class="field">
+   <label>SEO Description</label>
+   <textarea id="postDescription" placeholder="Write a concise search description..."></textarea>
+  </div>
+  <div class="actions">
+   <button class="button" id="saveDraft">Save Local Draft</button>
+   <button class="button secondary" id="clearDraft">Clear Form</button>
+  </div>
+  <p class="muted">Local drafts are stored in this browser until backend synchronization is configured.</p>
+ </div>
+</section>
+
+<!-- DRAFTS -->
+<section class="page" id="drafts">
+ <div class="heading">
+  <div>
+   <h1>Saved Drafts</h1>
+   <div class="muted">Review and manage your content.</div>
+  </div>
+  <button class="button" data-go="writer">+ New Draft</button>
+ </div>
+ <div class="card section">
+  <div class="table-wrap">
+   <table>
+    <thead><tr><th>Title</th><th>Blog</th><th>Category</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="draftTable"><tr><td colspan="5" class="empty">No saved drafts.</td></tr></tbody>
+   </table>
+  </div>
+ </div>
+</section>
+
+<!-- BLOGS -->
+<section class="page" id="blogs">
+ <div class="heading">
+  <div>
+   <h1>Connected Blogs</h1>
+   <div class="muted">Manage your Blogger website list.</div>
+  </div>
+ </div>
+ <div class="card section">
+  <h3 class="section-title">Add Blogger Website</h3>
+  <div class="field">
+   <label>Blog Name</label>
+   <input id="blogName" placeholder="My Blogger Website">
+  </div>
+  <div class="field">
+   <label>Blogger URL</label>
+   <input id="blogUrl" placeholder="https://example.blogspot.com/">
+  </div>
+  <button class="button" id="addBlog">Add Website</button>
+  <p class="muted">Adding a website here only saves its details locally. Google OAuth connection is a separate backend step.</p>
+ </div>
+ <div class="card section">
+  <h3 class="section-title">Your Websites</h3>
+  <div id="blogList" class="empty">No websites added.</div>
+ </div>
+ </section>
+
+<!-- CATEGORIES -->
+<section class="page" id="categories">
+ <div class="heading">
+  <div>
+   <h1>Categories</h1>
+   <div class="muted">Organize article topics by blog category.</div>
+  </div>
+ </div>
+ <div class="card section">
+  <div class="field">
+   <label>Category Name</label>
+   <input id="categoryName" placeholder="Enter category name">
+  </div>
+  <button class="button" id="addCategory">Add Category</button>
+  <div id="categoryList" class="empty" style="margin-top:15px">No categories added.</div>
+ </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="page" id="settings">
+ <div class="heading">
+  <div>
+   <h1>Settings</h1>
+   <div class="muted">Application configuration and publishing controls.</div>
+  </div>
+ </div>
+ <div class="card section">
+  <h3 class="section-title">Publishing Preferences</h3>
+  <div class="connection">
+   <div>
+    <b style="font-size:13px">Automatic Publishing</b>
+    <p class="muted">All articles must remain drafts until manually published.</p>
+   </div>
+   <span class="tag">DISABLED</span>
+  </div>
+  <hr style="border:0;border-top:1px solid var(--border);margin:20px 0">
+  <div class="connection">
+   <div>
+    <b style="font-size:13px">Blogger API</b>
+    <p class="muted">Backend integration pending.</p>
+   </div>
+   <span class="tag" style="background:#3b2b1b;color:#ffc16d">NOT CONNECTED</span>
+  </div>
+  <hr style="border:0;border-top:1px solid var(--border);margin:20px 0">
+  <div class="connection">
+   <div>
+    <b style="font-size:13px">Application Version</b>
+    <p class="muted">Frontend dashboard</p>
+   </div>
+   <span>1.0.0</span>
+  </div>
+ </div>
+ <div class="card section">
+  <h3 class="section-title">Local Data</h3>
+  <p class="muted">Clear locally stored drafts, blogs, and categories from this browser.</p>
+  <button class="button" style="background:#a83b49" id="clearData">Clear All Local Data</button>
+ </div>
+</section>
+
+<div class="footer">Auto Post Draft Manager · Blogger Draft Management System</div>
+</div>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const read = key => {
+ try{return JSON.parse(localStorage.getItem(key)) || []}
+ catch(e){return []}
+};
+const write = (key,value) => localStorage.setItem(key,JSON.stringify(value));
+
+let blogs=read("apdm_blogs");
+let drafts=read("apdm_drafts");
+let topics=read("apdm_topics");
+let categories=read("apdm_categories");
+
+function showPage(page){
+ document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
+ document.querySelectorAll(".nav").forEach(n=>n.classList.remove("active"));
+ $(page).classList.add("active");
+ document.querySelector('[data-page="'+page+'"]')?.classList.add("active");
+ $("sidebar").classList.remove("open");
+ render();
+}
+
+document.querySelectorAll("[data-page]").forEach(el=>{
+ el.addEventListener("click",()=>showPage(el.dataset.page));
+});
+document.querySelectorAll("[data-go]").forEach(el=>{
+ el.addEventListener("click",()=>showPage(el.dataset.go));
+});
+$("menu").onclick=()=>$("sidebar").classList.toggle("open");
+
+function render(){
+ $("blogCount").textContent=blogs.length;
+ $("draftCount").textContent=drafts.length;
+ $("topicCount").textContent=topics.length;
+
+ const options='<option value="">Select blog</option>'+
+ blogs.map(b=>`<option value="${escapeHTML(b.name)}">${escapeHTML(b.name)}</option>`).join("");
+ $("researchBlog").innerHTML=options;
+ $("postBlog").innerHTML=options;
+
+ $("blogList").innerHTML=blogs.length?blogs.map((b,i)=>`
+ <div style="padding:13px 0;border-bottom:1px solid var(--border)">
+ <b>${escapeHTML(b.name)}</b>
+ <div class="muted" style="margin:6px 0">${escapeHTML(b.url)}</div>
+ <button class="button secondary" onclick="removeBlog(${i})">Remove</button>
+ </div>`).join(""):'<div class="empty">No websites added.</div>';
+
+ $("draftTable").innerHTML=drafts.length?drafts.map((d,i)=>`
+ <tr>
+ <td>${escapeHTML(d.title)}</td>
+ <td>${escapeHTML(d.blog)}</td>
+ <td>${escapeHTML(d.category)}</td>
+ <td><span class="tag">DRAFT</span></td>
+ <td><button class="button secondary" onclick="editDraft(${i})">Edit</button>
+ <button class="button secondary" onclick="deleteDraft(${i})">Delete</button></td>
+ </tr>`).join(""):'<tr><td colspan="5" class="empty">No saved drafts.</td></tr>';
+
+ $("recentDrafts").innerHTML=drafts.length?drafts.slice(-4).reverse().map(d=>`
+ <div style="padding:12px 0;border-bottom:1px solid var(--border)">
+ <b style="font-size:12px">${escapeHTML(d.title)}</b>
+ <div class="muted" style="margin-top:5px">${escapeHTML(d.blog)} · Draft</div>
+ </div>`).join(""):'<div class="empty">No drafts created yet.</div>';
+
+ $("researchList").innerHTML=topics.length?topics.slice().reverse().map(t=>`
+ <div style="padding:12px 0;border-bottom:1px solid var(--border)">
+ <b>${escapeHTML(t.keyword)}</b>
+ <div class="muted">${escapeHTML(t.blog)} · ${escapeHTML(t.category)}</div>
+ </div>`).join(""):'<div class="empty">No research ideas saved.</div>';
+
+ $("categoryList").innerHTML=categories.length?categories.map((c,i)=>`
+ <div style="padding:10px;border-bottom:1px solid var(--border)">
+ ${escapeHTML(c)}
+ <button class="button secondary" style="float:right" onclick="removeCategory(${i})">Remove</button>
+ </div>`).join(""):'<div class="empty">No categories added.</div>';
+}
+
+function escapeHTML(value){
+ return String(value||"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+$("addBlog").onclick=()=>{
+ const name=$("blogName").value.trim();
+ const url=$("blogUrl").value.trim();
+ if(!name||!url){alert("Enter blog name and URL.");return}
+ try{
+ const parsed=new URL(url);
+ if(!["https:","http:"].includes(parsed.protocol))throw Error();
+ }catch(e){alert("Enter a valid website URL.");return}
+ if(blogs.some(b=>b.url===url)){alert("Website already exists.");return}
+ blogs.push({name,url});
+ write("apdm_blogs",blogs);
+ $("blogName").value="";
+ $("blogUrl").value="";
+ render();
+ alert("Website added to local dashboard.");
+};
+
+window.removeBlog=i=>{
+ if(!confirm("Remove this website?"))return;
+ blogs.splice(i,1);write("apdm_blogs",blogs);render();
+};
+
+$("saveDraft").onclick=()=>{
+ const title=$("postTitle").value.trim();
+ const content=$("postContent").value.trim();
+ const blog=$("postBlog").value;
+ if(!title||!content||!blog){alert("Title, blog and content are required.");return}
+ const item={
+ id:Date.now(),title,content,blog,
+ category:$("postCategory").value.trim(),
+ keyword:$("postKeyword").value.trim(),
+ description:$("postDescription").value.trim(),
+ date:new Date().toISOString()
+ };
+ const editId=$("saveDraft").dataset.edit;
+ if(editId){
+ const index=drafts.findIndex(d=>String(d.id)===editId);
+ if(index>=0)drafts[index]=item;
+ delete $("saveDraft").dataset.edit;
+ $("saveDraft").textContent="Save Local Draft";
+ }else{drafts.push(item)}
+ write("apdm_drafts",drafts);
+ clearForm();
+ render();
+ alert("Draft saved in this browser. It has not been sent to Blogger.");
+};
+
+function clearForm(){
+ ["postTitle","postContent","postCategory","postKeyword","postDescription"].forEach(id=>$(id).value="");
+ $("postBlog").value="";
+}
+$("clearDraft").onclick=()=>{
+ clearForm();
+ delete $("saveDraft").dataset.edit;
+ $("saveDraft").textContent="Save Local Draft";
+};
+
+window.editDraft=i=>{
+ const d=drafts[i];
+ $("postTitle").value=d.title;
+ $("postContent").value=d.content;
+ $("postBlog").value=d.blog;
+ $("postCategory").value=d.category;
+ $("postKeyword").value=d.keyword;
+ $("postDescription").value=d.description;
+ $("saveDraft").dataset.edit=d.id;
+ $("saveDraft").textContent="Update Draft";
+ showPage("writer");
+};
+
+window.deleteDraft=i=>{
+ if(!confirm("Delete this draft?"))return;
+ drafts.splice(i,1);write("apdm_drafts",drafts);render();
+};
+
+$("researchBtn").onclick=()=>{
+ const keyword=$("seedKeyword").value.trim();
+ if(!keyword){alert("Enter a topic or keyword.");return}
+ topics.push({
+ keyword,
+ blog:$("researchBlog").value,
+ category:$("researchCategory").value.trim(),
+ date:new Date().toISOString()
+ });
+ write("apdm_topics",topics);
+ $("seedKeyword").value="";
+ $("researchCategory").value="";
+ render();
+ alert("Research idea saved. Live keyword analysis is not connected yet.");
+};
+
+$("addCategory").onclick=()=>{
+ const value=$("categoryName").value.trim();
+ if(!value){alert("Enter category name.");return}
+ if(categories.includes(value)){alert("Category already exists.");return}
+ categories.push(value);write("apdm_categories",categories);
+ $("categoryName").value="";render();
+};
+window.removeCategory=i=>{
+ categories.splice(i,1);write("apdm_categories",categories);render();
+};
+
+$("clearData").onclick=()=>{
+ if(!confirm("Permanently clear all locally saved blogs, drafts, topics and categories from this browser?"))return;
+ ["apdm_blogs","apdm_drafts","apdm_topics","apdm_categories"].forEach(k=>localStorage.removeItem(k));
+ blogs=[];drafts=[];topics=[];categories=[];
+ render();
+};
+
+render();
+</script>
+</body>
+</html>
