@@ -1,3 +1,4 @@
+
 name = "auto-post-draft-manager"
 main = "src/index.js"
 compatibility_date = "2026-12-21"
@@ -5,11 +6,12 @@ compatibility_date = "2026-12-21"
 [vars]
 APP_NAME = "Auto Post Draft Manager"
 APP_TIMEZONE = "Asia/Karachi"
+AUTO_PUBLISH = "false"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "auto-post-draft-manager"
-database_id = "PASTE_YOUR_D1_DATABASE_ID"
+database_name = "auto-post-draft-manager-db"
+database_id = "f5b2c76b-f48a-469e-874d-68e64d19a4a3"
 
 [ai]
 binding = "AI"
