@@ -408,6 +408,7 @@ async function generateArticle(env, blog, data) {
     "STRICT TOPIC LOCK / NO TOPIC DRIFT: The PRIMARY topic is exactly: " + keyword + ". This exact topic is the article subject, not just a keyword hint. Stay on it from title and H1 through every H2/H3, paragraph, list, image and FAQ. Do not broaden into a different topic, adjacent person/product, general category, unrelated news, or generic filler. The title and first H1 must clearly state this topic. The opening paragraph must answer the question about this exact topic. Every section must directly explain a relevant part of this exact topic; remove sections that do not. If a working title is supplied, use it only if it accurately matches the primary topic: " + clean(data.title || "",300) + ".",
     "The content field must contain the FULL finished article in one continuous semantic HTML document, not a teaser, outline, multipart response, or instructions to continue. Use one H1, logical topic-specific H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 FAQs with direct answers. Do not split the article into separate output parts or place article sections only in seo_brief.",
     "BLOGGER ARTICLE FORMAT REFERENCE: Build content as one complete <article>...</article> HTML block, matching a polished movie-guide/editorial post: one <h1> headline with topic and useful details; 2 informative intro paragraphs; a relevant featured image figure; specific <h2> sections; concise paragraphs; cast/specification details as <ul><li> where appropriate; additional inline image figures between relevant sections; audience/review or practical information only when verifiable; legitimate external reference links when useful; 4-6 <h3> FAQ questions followed by direct <p> answers; and a concluding paragraph. Adapt sections to the actual subject—do not force movie-only sections on other niches. Use Blogger-compatible simple HTML only. Every image figure must have <img src=\"REAL_HOSTED_IMAGE_URL\" alt=\"descriptive alt text\"> and optional <figcaption>; never output image-generation prompts, placeholder URLs, empty alt attributes, or a separate image-prompt block inside the article body.",
+    "ALL SEO OPTIMIZATION MUST BE APPLIED NATURALLY INSIDE THE ARTICLE CONTENT, not shown as a separate SEO report, checklist, research brief, keyword dump, score, or instructions outside the article. Use search intent, direct answer, semantically related terms, relevant entities, topical subtopics, clear H2/H3 structure, useful internal links, accurate external citations when available, descriptive image alt text, and concise FAQ answers organically in the article. Do not expose planning notes to readers.",
     "Answer the actual search question about the exact primary topic. Cover only directly relevant related topics, entities, secondary concepts and user questions naturally. Keep every heading and FAQ specific to the primary topic. Avoid filler, repetition, keyword stuffing and copied wording.",
     "LINK RULE: " + clean(data.link_strategy || "Both internal and external", 80) + ". Follow this choice strictly.",
     "QUALITY SETTINGS: " + JSON.stringify(data.quality_settings || {}) + ". Apply enabled settings; do not force disabled items.",
@@ -696,8 +697,8 @@ export default {
             const figure = '<figure class="article-image"><img src="' + safeUrl + '" alt="' + safeAlt + '" loading="lazy" width="1200" height="675" style="display:block;width:100%;max-width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>' + safeCaption + '</figcaption></figure>';
             const sectionWords = String(asset.section_topic || asset.placement || "").trim().toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3);
             let insertAt = -1;
-            const headingMatches = [...generated.content.matchAll(/<h2\b[^>]*>([\s\\S]*?)<\/h2>/gi)];
-            for (const match of headingMatches) {
+            const headingMatches = [...generated.content.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)];
+            const headingMatches = [...generated.content.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)];
               const headingText = match[1].replace(/<[^>]+>/g,"").toLowerCase();
               if (sectionWords.length && sectionWords.some(word=>headingText.includes(word))) {
                 insertAt = match.index + match[0].length;
@@ -707,7 +708,7 @@ export default {
             if (insertAt >= 0) {
               generated.content = generated.content.slice(0,insertAt) + figure + generated.content.slice(insertAt);
             } else {
-              const firstHeading = generated.content.match(/<h2\b[^>]*>[\s\\S]*?<\/h2>/i);
+              const firstHeading = generated.content.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/i);
               if (firstHeading) {
                 const pos = firstHeading.index + firstHeading[0].length;
                 generated.content = generated.content.slice(0,pos) + figure + generated.content.slice(pos);
