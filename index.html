@@ -182,6 +182,10 @@ a{color:#79aaff;overflow-wrap:anywhere}
   <form id="draftForm">
    <label for="draftBlog">Blog</label>
    <select id="draftBlog"><option value="">Select a blog (optional)</option></select>
+   <label for="draftResearchTopic">Saved Research Topic</label>
+   <select id="draftResearchTopic" disabled><option value="">Select a blog first</option></select>
+   <div id="draftTopicMessage" class="status hidden"></div>
+   <p class="muted">Choose a saved topic to automatically fill the post title, target keyword, and category. Article content is still entered manually in this version.</p>
    <label for="draftTitle">Post Title</label>
    <input id="draftTitle" required placeholder="Enter article title">
    <label for="draftKeyword">Target Keyword</label>
@@ -324,7 +328,7 @@ const PREF_KEY="apdm_content_settings";
 const QUALITY_KEY="apdm_quality_settings";
 const $=id=>document.getElementById(id);
 
-let blogs=[],drafts=[],research=[],fetchedTopics=[];
+let blogs=[],drafts=[],research=[],fetchedTopics=[],draftResearchTopics=[];
 
 const DEFAULT_PREFS={
  articleLength:"1000-1200",
@@ -796,6 +800,76 @@ $("researchBlog").addEventListener("change",()=>{
 
  hideMessage("fetchResearchMessage");
  loadResearchForBlog();
+});
+
+/* LOAD SAVED RESEARCH TOPICS INTO DRAFT CREATOR */
+
+async function loadDraftResearchTopics(){
+  const blogId=$("draftBlog").value;
+  const select=$("draftResearchTopic");
+
+  draftResearchTopics=[];
+  select.innerHTML='<option value="">Choose a saved research topic</option>';
+  select.disabled=true;
+  hideMessage("draftTopicMessage");
+
+  if(!blogId){
+    select.innerHTML='<option value="">Select a blog first</option>';
+    showMessage("draftTopicMessage","Select a blog to load its saved research topics.","");
+    return;
+  }
+
+  try{
+    const result=await api("/api/research?blog_id="+encodeURIComponent(blogId));
+    draftResearchTopics=getArray(result,"research");
+
+    if(!draftResearchTopics.length){
+      select.innerHTML='<option value="">No saved topics for this blog</option>';
+      showMessage("draftTopicMessage","No saved topics found for this blog. Save topics in Topic Research first.");
+      return;
+    }
+
+    select.innerHTML=
+      '<option value="">Choose a saved research topic</option>'+
+      draftResearchTopics.map((topic,index)=>`
+        <option value="${escapeHTML(topic.id??index)}">
+          ${escapeHTML(topic.keyword||"Untitled topic")}${topic.category?" — "+escapeHTML(topic.category):""}
+        </option>
+      `).join("");
+
+    showMessage(
+      "draftTopicMessage",
+      draftResearchTopics.length+" saved topic(s) loaded for the selected blog.",
+      "success"
+    );
+  }catch(error){
+    select.innerHTML='<option value="">Could not load saved topics</option>';
+    showMessage("draftTopicMessage",error.message);
+  }finally{
+    select.disabled=false;
+  }
+}
+
+$("draftBlog").addEventListener("change",loadDraftResearchTopics);
+
+$("draftResearchTopic").addEventListener("change",()=>{
+  const selected=$("draftResearchTopic").value;
+  const topic=draftResearchTopics.find((item,index)=>
+    String(item.id??index)===String(selected)
+  );
+
+  if(!topic)return;
+
+  const keyword=String(topic.keyword||"").trim();
+  $("draftTitle").value=keyword;
+  $("draftKeyword").value=keyword;
+  $("draftCategory").value=String(topic.category||"");
+
+  showMessage(
+    "draftTopicMessage",
+    "Saved topic loaded. Title, keyword, and category have been filled. Add the article content before saving.",
+    "success"
+  );
 });
 
 /* DASHBOARD LOAD */
