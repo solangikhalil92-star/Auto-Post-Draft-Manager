@@ -300,7 +300,7 @@ async function generateImageAssets(env, suggestions) {
     try {
       const output = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
         prompt:clean(item.prompt,1800),
-        num_steps:4
+        steps:4
       });
       let bytes;
       if (output instanceof ArrayBuffer) bytes = new Uint8Array(output);
@@ -309,7 +309,7 @@ async function generateImageAssets(env, suggestions) {
       else if (output instanceof Uint8Array) bytes = output;
       else throw new Error("Image model returned an unsupported format.");
       const form = new FormData();
-      form.append("file",new Blob([bytes],{type:"image/png"}),"apdm-" + Date.now() + "-" + index + ".png");
+      form.append("file",new Blob([bytes],{type:"image/jpeg"}),"apdm-" + Date.now() + "-" + index + ".jpg");
       form.append("metadata",JSON.stringify({alt:item.alt || "",source:"Auto Post Draft Manager"}));
       const upload = await fetch("https://api.cloudflare.com/client/v4/accounts/" + env.CF_ACCOUNT_ID + "/images/v1",{
         method:"POST",
@@ -406,6 +406,7 @@ async function generateArticle(env, blog, data) {
     "Return ONLY valid JSON with title, keyword, category, description, content, image_suggestions.",
     "Content must be semantic HTML with one H1, logical H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 relevant FAQs with direct answers.",
     "Answer the actual search question. Cover related topics, entities, secondary concepts and user questions naturally. Avoid filler, repetition, keyword stuffing and copied wording.",
+    "LINK RULE: " + clean(data.link_strategy || "Both internal and external", 80) + ". Follow this choice strictly.",
     "Use only these internal links when relevant: " + JSON.stringify(internal),
     "Use only these source headlines as research leads; never invent a source URL: " + JSON.stringify(research.filter(x => x.link)),
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
@@ -422,6 +423,14 @@ async function generateArticle(env, blog, data) {
     prompt:"Original editorial visual about " + keyword + ", no text, no logos, no watermark.",
     alt:keyword + " editorial illustration", visual_type:"image"
   });
+  const tokenize = value => new Set(String(value || "").toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 2));
+  const topicTokens = tokenize(keyword + " " + (article.title || ""));
+  const duplicateCandidates = internal.map(post => {
+    const tokens = tokenize(post.title);
+    const common = [...topicTokens].filter(token => tokens.has(token)).length;
+    const score = topicTokens.size ? common / topicTokens.size : 0;
+    return {title:post.title,url:post.url,topic_overlap:Math.round(score * 100)};
+  }).filter(post => post.topic_overlap >= 40).sort((a,b) => b.topic_overlap-a.topic_overlap).slice(0,5);
   return {
     title:clean(article.title || data.title || keyword,300),
     keyword:clean(article.keyword || keyword,200),
@@ -432,6 +441,7 @@ async function generateArticle(env, blog, data) {
     seo_brief:brief,
     internal_links_found:internal.length,
     research_signals:research.length,
+    duplicate_review:{checked_existing_post_titles:internal.length,potential_topic_overlaps:duplicateCandidates,warning:"This is a title/topic overlap check, not a plagiarism detector."},
     image_generation_status:"prompts_only",
     generated_images:[],
     model:AI_MODEL,
@@ -657,7 +667,16 @@ export default {
           for (const asset of generatedAssets.images.filter(x=>x.success).reverse()) {
             const safeAlt = String(asset.alt || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
             const figure = '<figure><img src="' + asset.url + '" alt="' + safeAlt + '" loading="lazy" style="max-width:100%;height:auto"><figcaption>' + safeAlt + '</figcaption></figure>';
-            generated.content = generated.content.replace(/<\/p>/i,"</p>" + figure);
+            const section = String(asset.section_topic || "").trim().toLowerCase();
+            const lower = generated.content.toLowerCase();
+            const sectionAt = section ? lower.indexOf(section) : -1;
+            const headingEnd = sectionAt >= 0 ? generated.content.indexOf("</h", sectionAt) : -1;
+            if (headingEnd >= 0) {
+              const tagEnd = generated.content.indexOf(">", headingEnd);
+              generated.content = generated.content.slice(0,tagEnd + 1) + figure + generated.content.slice(tagEnd + 1);
+            } else {
+              generated.content = generated.content.replace(/<\/p>/i,"</p>" + figure);
+            }
           }
         } else {
           generated.image_generation_message = "Image prompts are ready. Configure Cloudflare Images credentials to generate and host actual images.";
