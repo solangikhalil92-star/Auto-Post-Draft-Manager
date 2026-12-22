@@ -726,6 +726,22 @@ export default {
       }
 
 
+
+      if (path === "/api/images/proxy" && method === "GET") {
+        const imageUrl = url.searchParams.get("url") || "";
+        let parsed;
+        try { parsed = new URL(imageUrl); } catch { return response({error:"Invalid image URL."},400); }
+        if (parsed.protocol !== "https:" || parsed.hostname !== "imagedelivery.net") {
+          return response({error:"Only Cloudflare Images delivery URLs can be proxied."},400);
+        }
+        const upstream = await fetch(parsed.toString());
+        if (!upstream.ok) return response({error:"Could not retrieve hosted image."},502);
+        return new Response(upstream.body,{
+          status:200,
+          headers:{...cors,"Content-Type":upstream.headers.get("Content-Type") || "image/jpeg","Cache-Control":"private, max-age=300"}
+        });
+      }
+
       if (path === "/api/images/upload-gif" && method === "POST") {
         if (!env.CF_ACCOUNT_ID || !env.CF_IMAGES_TOKEN) {
           return response({error:"Configure CF_ACCOUNT_ID and CF_IMAGES_TOKEN to upload animated GIFs."},503);
