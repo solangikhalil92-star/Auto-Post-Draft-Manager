@@ -216,256 +216,394 @@ main{flex:1;padding:28px;min-width:0}
  </div>
 </div>
 
-<script>
+
 "use strict";
 
-/* Cloudflare Worker API */
+/* Auto Post Draft Manager - Compatible with Worker v1.0.0 */
 const API = "https://auto-post-draft-manager.solangikhalil92.workers.dev";
 
 const $ = id => document.getElementById(id);
-const getSession = () => sessionStorage.getItem("apdm_session");
+const SESSION_KEY = "apdm_session";
 
-function showMessage(element, message, type="error"){
+const getSession = () => sessionStorage.getItem(SESSION_KEY);
+
+function showMessage(element, message, type="error") {
  const el = $(element);
  el.textContent = message;
  el.className = "status " + type;
  el.classList.remove("hidden");
 }
 
-function hideMessage(element){
+function hideMessage(element) {
  $(element).classList.add("hidden");
 }
 
-function logout(showLogin=true){
- sessionStorage.removeItem("apdm_session");
- $("app").style.display="none";
- $("loginScreen").style.display="flex";
- $("adminToken").value="";
- if(showLogin) showMessage("loginMessage","Please log in again.","error");
+function logout(showLogin=true) {
+ sessionStorage.removeItem(SESSION_KEY);
+ $("app").style.display = "none";
+ $("loginScreen").style.display = "flex";
+ $("adminToken").value = "";
+ $("connectionStatus").textContent = "Disconnected";
+
+ if (showLogin) {
+  showMessage("loginMessage", "Please log in again.", "error");
+ }
 }
 
-async function api(path, options={}){
- const token=getSession();
- const headers={"Content-Type":"application/json"};
- if(token) headers.Authorization="Bearer "+token;
+async function api(path, options={}) {
+ const token = getSession();
 
- const response=await fetch(API+path,{
-  method:options.method||"GET",
+ const headers = {
+  "Content-Type": "application/json"
+ };
+
+ if (token) {
+  headers.Authorization = "Bearer " + token;
+ }
+
+ const response = await fetch(API + path, {
+  method: options.method || "GET",
   headers,
-  body:options.body?JSON.stringify(options.body):undefined,
-  cache:"no-store"
+  body: options.body ? JSON.stringify(options.body) : undefined,
+  cache: "no-store"
  });
 
- const raw=await response.text();
- let data={};
- try{data=raw?JSON.parse(raw):{};}
- catch{throw new Error("Server returned an invalid response. Check the Worker.");}
+ const raw = await response.text();
+ let data = {};
 
- if(!response.ok){
-  if(response.status===401) logout();
-  if(response.status===404){
-   throw new Error("API route not found: "+path+". Cloudflare Worker routes need checking.");
-  }
-  throw new Error(data.error||data.message||("Request failed: "+response.status));
+ try {
+  data = raw ? JSON.parse(raw) : {};
+ } catch {
+  throw new Error("Invalid response from Cloudflare Worker.");
  }
+
+ if (!response.ok) {
+  if (response.status === 401) {
+   throw new Error("Unauthorized. Please login with your ADMIN_TOKEN.");
+  }
+
+  if (response.status === 404) {
+   throw new Error("API route not available: " + path);
+  }
+
+  throw new Error(data.error || data.message || "Request failed: " + response.status);
+ }
+
  return data;
 }
 
-function getArray(data,key){
- if(Array.isArray(data)) return data;
- if(data && Array.isArray(data[key])) return data[key];
- if(data && Array.isArray(data.items)) return data.items;
+function getArray(data, key) {
+ if (Array.isArray(data)) return data;
+ if (data && Array.isArray(data[key])) return data[key];
+ if (data && Array.isArray(data.items)) return data.items;
  return [];
 }
 
-let blogs=[],drafts=[],research=[];
+let blogs = [];
+let drafts = [];
+let research = [];
 
-function escapeHTML(value){
- return String(value??"").replace(/[&<>"']/g,c=>({
-  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+function escapeHTML(value) {
+ return String(value ?? "").replace(/[&<>"']/g, c => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;"
  }[c]));
 }
 
-function renderBlogs(){
- $("blogCount").textContent=blogs.length;
- $("blogList").innerHTML=blogs.length?blogs.map(b=>`
-  <div class="item">
-   <strong>${escapeHTML(b.name)}</strong>
-   <a href="${escapeHTML(b.url)}" target="_blank" rel="noopener"
-    style="color:#79aaff;overflow-wrap:anywhere">${escapeHTML(b.url)}</a>
-  </div>`).join(""):"<p class='muted'>No blogs added yet.</p>";
+function renderBlogs() {
+ $("blogCount").textContent = blogs.length;
 
- $("draftBlog").innerHTML='<option value="">Select a blog (optional)</option>'+
- blogs.map(b=>`<option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>`).join("");
+ $("blogList").innerHTML = blogs.length
+  ? blogs.map(b => `
+    <div class="item">
+     <strong>${escapeHTML(b.name)}</strong>
+     <a href="${escapeHTML(b.url)}"
+       target="_blank" rel="noopener"
+       style="color:#79aaff;overflow-wrap:anywhere">
+       ${escapeHTML(b.url)}
+     </a>
+    </div>
+   `).join("")
+  : "<p class='muted'>No blogs added yet.</p>";
+
+ $("draftBlog").innerHTML =
+  '<option value="">Select a blog (optional)</option>' +
+  blogs.map(b => `
+   <option value="${escapeHTML(b.id)}">
+    ${escapeHTML(b.name)}
+   </option>
+  `).join("");
 }
 
-function renderDrafts(){
- $("draftCount").textContent=drafts.length;
- $("draftList").innerHTML=drafts.length?drafts.map(d=>`
-  <div class="item">
-   <strong>${escapeHTML(d.title||"Untitled draft")}</strong>
-   <div class="muted">${escapeHTML(d.keyword||"No keyword")} · ${escapeHTML(d.category||"Uncategorized")}</div>
-   <p>${escapeHTML(String(d.content||"").slice(0,220))}${String(d.content||"").length>220?"...":""}</p>
-   <span class="muted">Status: ${escapeHTML(d.status||"draft")}</span>
-  </div>`).join(""):"<p class='muted'>No saved drafts yet.</p>";
+function renderDrafts() {
+ $("draftCount").textContent = drafts.length;
 
- $("recentDrafts").innerHTML=drafts.length?drafts.slice(0,5).map(d=>`
-  <div class="item"><strong>${escapeHTML(d.title||"Untitled draft")}</strong>
-  <span class="muted">${escapeHTML(d.status||"draft")}</span></div>`
- ).join(""):"No drafts available.";
+ $("draftList").innerHTML = drafts.length
+  ? drafts.map(d => `
+    <div class="item">
+     <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
+     <div class="muted">
+      ${escapeHTML(d.keyword || "No keyword")} ·
+      ${escapeHTML(d.category || "Uncategorized")}
+     </div>
+     <p>${escapeHTML(String(d.content || "").slice(0,220))}</p>
+     <span class="muted">
+      Status: ${escapeHTML(d.status || "draft")}
+     </span>
+    </div>
+   `).join("")
+  : "<p class='muted'>No saved drafts yet.</p>";
+
+ $("recentDrafts").innerHTML = drafts.length
+  ? drafts.slice(0,5).map(d => `
+    <div class="item">
+     <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
+     <span class="muted">Draft</span>
+    </div>
+   `).join("")
+  : "No drafts available.";
 }
 
-function renderResearch(){
- $("researchCount").textContent=research.length;
- $("researchList").innerHTML=research.length?research.map(r=>`
-  <div class="item">
-   <strong>${escapeHTML(r.keyword||"Untitled topic")}</strong>
-   <span class="muted">${escapeHTML(r.category||"General")}</span>
-  </div>`).join(""):"<p class='muted'>No research topics saved yet.</p>";
+function renderResearch() {
+ $("researchCount").textContent = research.length;
+
+ $("researchList").innerHTML = research.length
+  ? research.map(r => `
+    <div class="item">
+     <strong>${escapeHTML(r.keyword || "Untitled topic")}</strong>
+     <span class="muted">
+      ${escapeHTML(r.category || "General")}
+     </span>
+    </div>
+   `).join("")
+  : "<p class='muted'>Research list is not available yet. You can still save new topics.</p>";
 }
 
-async function loadDashboard(){
- $("connectionStatus").textContent="Loading...";
- showMessage("dashboardMessage","Loading dashboard data...","success");
+async function loadDashboard() {
+ $("connectionStatus").textContent = "Loading...";
+ showMessage("dashboardMessage", "Loading dashboard data...", "success");
 
- try{
-  /* Only call routes supported by the current Worker */
-  const results=await Promise.all([
+ try {
+  /*
+   * Current Worker supports:
+   * GET /api/blogs
+   * GET /api/drafts
+   *
+   * GET /api/research is not currently implemented.
+   * Therefore research is loaded separately and is optional.
+   */
+
+  const results = await Promise.all([
    api("/api/blogs"),
-   api("/api/drafts"),
-   api("/api/research")
+   api("/api/drafts")
   ]);
 
-  blogs=getArray(results[0],"blogs");
-  drafts=getArray(results[1],"drafts");
-  research=getArray(results[2],"research");
+  blogs = getArray(results[0], "blogs");
+  drafts = getArray(results[1], "drafts");
 
   renderBlogs();
   renderDrafts();
+
+  try {
+   const researchResult = await api("/api/research");
+   research = getArray(researchResult, "research");
+  } catch (researchError) {
+   research = [];
+  }
+
   renderResearch();
 
-  $("connectionStatus").textContent="Connected";
-  showMessage("dashboardMessage","Dashboard data loaded successfully.","success");
- }catch(error){
-  $("connectionStatus").textContent="API Error";
-  showMessage("dashboardMessage",error.message,"error");
+  $("connectionStatus").textContent = "Connected";
+
+  showMessage(
+   "dashboardMessage",
+   "Dashboard loaded successfully. Content remains in draft mode.",
+   "success"
+  );
+
+ } catch (error) {
+  $("connectionStatus").textContent = "API Error";
+  showMessage("dashboardMessage", error.message, "error");
  }
 }
 
-async function openApp(){
- $("loginScreen").style.display="none";
- $("app").style.display="block";
+async function openApp() {
+ $("loginScreen").style.display = "none";
+ $("app").style.display = "block";
  await loadDashboard();
 }
 
-$("loginForm").addEventListener("submit",async e=>{
+/* Login: validate ADMIN_TOKEN using an existing protected API route */
+$("loginForm").addEventListener("submit", async function(e) {
  e.preventDefault();
+
  hideMessage("loginMessage");
- const adminToken=$("adminToken").value.trim();
- if(!adminToken) return;
 
- const button=e.submitter;
- button.disabled=true;
- button.textContent="Signing in...";
+ const adminToken = $("adminToken").value.trim();
 
- try{
-  const result=await api("/api/auth/login",{
-   method:"POST",
-   body:{token:adminToken}
-  });
+ if (!adminToken) {
+  showMessage("loginMessage", "Enter your ADMIN_TOKEN.", "error");
+  return;
+ }
 
-  if(!result.token) throw new Error("Login response did not contain a session token.");
+ const button = e.submitter;
+ button.disabled = true;
+ button.textContent = "Checking...";
 
-  sessionStorage.setItem("apdm_session",result.token);
-  $("adminToken").value="";
+ try {
+  sessionStorage.setItem(SESSION_KEY, adminToken);
+
+  // This Worker has no /api/auth/login route.
+  // GET /api/blogs verifies the ADMIN_TOKEN.
+  await api("/api/blogs");
+
+  $("adminToken").value = "";
   await openApp();
- }catch(error){
-  showMessage("loginMessage",error.message,"error");
- }finally{
-  button.disabled=false;
-  button.textContent="Login";
+
+ } catch (error) {
+  sessionStorage.removeItem(SESSION_KEY);
+
+  showMessage(
+   "loginMessage",
+   error.message,
+   "error"
+  );
+
+ } finally {
+  button.disabled = false;
+  button.textContent = "Login";
  }
 });
 
-$("logoutBtn").addEventListener("click",()=>logout(false));
-$("refreshBtn").addEventListener("click",loadDashboard);
-$("apiAddress").textContent=API;
+/* Navigation */
+document.querySelectorAll("nav button").forEach(button => {
+ button.addEventListener("click", () => {
+  document.querySelectorAll("nav button")
+   .forEach(b => b.classList.remove("active"));
 
-document.querySelectorAll("nav button").forEach(button=>{
- button.addEventListener("click",()=>{
-  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
-  document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
+  document.querySelectorAll(".page")
+   .forEach(p => p.classList.remove("active"));
+
   button.classList.add("active");
   $(button.dataset.page).classList.add("active");
  });
 });
 
-$("blogForm").addEventListener("submit",async e=>{
+/* Logout and refresh */
+$("logoutBtn").addEventListener("click", () => logout(false));
+
+$("refreshBtn").addEventListener("click", loadDashboard);
+
+$("apiAddress").textContent = API;
+
+/* Add Blogger website */
+$("blogForm").addEventListener("submit", async function(e) {
  e.preventDefault();
- try{
-  await api("/api/blogs",{
-   method:"POST",
-   body:{
-    name:$("blogName").value.trim(),
-    url:$("blogUrl").value.trim()
+
+ try {
+  await api("/api/blogs", {
+   method: "POST",
+   body: {
+    name: $("blogName").value.trim(),
+    url: $("blogUrl").value.trim()
    }
   });
+
   $("blogForm").reset();
   await loadDashboard();
-  showMessage("dashboardMessage","Blog saved successfully.","success");
- }catch(error){
-  showMessage("dashboardMessage",error.message,"error");
+
+  showMessage(
+   "dashboardMessage",
+   "Blog saved successfully.",
+   "success"
+  );
+
+ } catch (error) {
+  showMessage("dashboardMessage", error.message, "error");
  }
 });
 
-$("researchForm").addEventListener("submit",async e=>{
+/* Save research topic */
+$("researchForm").addEventListener("submit", async function(e) {
  e.preventDefault();
- try{
-  await api("/api/research",{
-   method:"POST",
-   body:{
-    keyword:$("researchKeyword").value.trim(),
-    category:$("researchCategory").value.trim()
+
+ try {
+  await api("/api/research", {
+   method: "POST",
+   body: {
+    keyword: $("researchKeyword").value.trim(),
+    category: $("researchCategory").value.trim()
    }
   });
+
   $("researchForm").reset();
-  await loadDashboard();
- }catch(error){
-  showMessage("dashboardMessage",error.message,"error");
+
+  showMessage(
+   "dashboardMessage",
+   "Research topic saved successfully.",
+   "success"
+  );
+
+ } catch (error) {
+  showMessage("dashboardMessage", error.message, "error");
  }
 });
 
-$("draftForm").addEventListener("submit",async e=>{
+/* Save draft */
+$("draftForm").addEventListener("submit", async function(e) {
  e.preventDefault();
- try{
-  const blogValue=$("draftBlog").value;
-  const body={
-   title:$("draftTitle").value.trim(),
-   keyword:$("draftKeyword").value.trim(),
-   category:$("draftCategory").value.trim(),
-   description:$("draftDescription").value.trim(),
-   content:$("draftContent").value.trim(),
-   status:"draft"
-  };
-  if(blogValue) body.blog_id=blogValue;
 
-  await api("/api/drafts",{method:"POST",body});
+ try {
+  const blogValue = $("draftBlog").value;
+
+  const body = {
+   title: $("draftTitle").value.trim(),
+   keyword: $("draftKeyword").value.trim(),
+   category: $("draftCategory").value.trim(),
+   description: $("draftDescription").value.trim(),
+   content: $("draftContent").value.trim(),
+   status: "draft"
+  };
+
+  if (blogValue) {
+   body.blog_id = blogValue;
+  }
+
+  await api("/api/drafts", {
+   method: "POST",
+   body
+  });
+
   $("draftForm").reset();
+
   await loadDashboard();
-  showMessage("dashboardMessage","Draft saved successfully. It has not been published.","success");
+
+  showMessage(
+   "dashboardMessage",
+   "Draft saved successfully. It has NOT been published.",
+   "success"
+  );
+
   document.querySelector('[data-page="drafts"]').click();
- }catch(error){
-  showMessage("dashboardMessage",error.message,"error");
+
+ } catch (error) {
+  showMessage("dashboardMessage", error.message, "error");
  }
 });
 
-/* Restore an existing session after page refresh */
-(async function init(){
- if(!getSession()) return;
- try{
-  await api("/api/auth/me");
+/* Restore existing browser session */
+(async function init() {
+ if (!getSession()) return;
+
+ try {
+  // Verify saved ADMIN_TOKEN with a supported endpoint.
+  await api("/api/blogs");
   await openApp();
- }catch(error){
+
+ } catch (error) {
   logout(false);
  }
 })();
