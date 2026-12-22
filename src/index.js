@@ -394,6 +394,7 @@ async function generateArticle(env, blog, data) {
     "You are an SEO researcher. Return only valid JSON. Never invent search volumes, keyword difficulty, facts or sources. Analyze real user intent and useful coverage.",
     "Topic: " + keyword + "\nWebsite: " + blog.name + "\nNiche: " + niche.niche +
     "\nResearch suggestions: " + JSON.stringify(research) +
+    "\nSaved topic research context: " + JSON.stringify(researchDetails).slice(0,4500) +
     "\nReturn JSON keys: search_intent, primary_question, direct_answer, secondary_keywords, related_topics, entities (name and relevance), related_questions, outline, content_gaps, unique_value_angle, factual_cautions.",
     2600
   );
@@ -407,6 +408,8 @@ async function generateArticle(env, blog, data) {
     "Content must be semantic HTML with one H1, logical H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 relevant FAQs with direct answers.",
     "Answer the actual search question. Cover related topics, entities, secondary concepts and user questions naturally. Avoid filler, repetition, keyword stuffing and copied wording.",
     "LINK RULE: " + clean(data.link_strategy || "Both internal and external", 80) + ". Follow this choice strictly.",
+    "QUALITY SETTINGS: " + JSON.stringify(data.quality_settings || {}) + ". Apply enabled settings; do not force disabled items.",
+    "IMAGE PREFERENCE: " + clean(data.image_preference || "3-4 relevant images", 80) + ". Produce at least three useful visual suggestions unless the topic genuinely does not benefit from visuals.",
     "Use only these internal links when relevant: " + JSON.stringify(internal),
     "Use only these source headlines as research leads; never invent a source URL: " + JSON.stringify(research.filter(x => x.link)),
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
