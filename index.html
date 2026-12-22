@@ -1763,6 +1763,20 @@ $("draftForm").addEventListener("submit", async e => {
  }
 });
 
+/* KEEP GENERATION OUTPUTS IN ONE WORKSPACE */
+(function unifyGeneratorWorkspace(){
+ const workspace = $("draftForm")?.closest(".card");
+ if (!workspace) return;
+ ["seoBrief","imageSuggestions"].forEach(id=>{
+  const output = $(id);
+  const outputCard = output?.closest(".card");
+  if (outputCard && outputCard !== workspace) {
+   outputCard.style.marginTop = "18px";
+   workspace.appendChild(outputCard);
+  }
+ });
+})();
+
 /* INITIALIZATION */
 (async function init() {
  loadPreferences();
