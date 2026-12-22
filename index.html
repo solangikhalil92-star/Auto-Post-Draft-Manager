@@ -307,6 +307,10 @@ a{color:#79aaff;overflow-wrap:anywhere}
   <div id="imageSuggestions" class="muted">
    Image suggestions will appear after article generation.
   </div>
+  <div class="row" style="margin-top:14px">
+   <button type="button" class="secondary" id="createMotionGifBtn" disabled>Create Motion GIF from Generated Images</button>
+  </div>
+  <div id="motionGifMessage" class="status hidden"></div>
  </div>
 
  <div class="card">
@@ -450,6 +454,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
 </div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
 <script>
 "use strict";
 
@@ -1113,6 +1118,9 @@ function renderImageSuggestions(items, generatedImages, generationMessage) {
     '</div>';
   }).join("");
  container.dataset.items = JSON.stringify(items);
+ container.dataset.assets = JSON.stringify(assets);
+ const gifButton = $("createMotionGifBtn");
+ if (gifButton) gifButton.disabled = assets.filter(x=>x.success && x.url).length < 2;
 }
 
 $("imageSuggestions").addEventListener("click", async e => {
@@ -1164,6 +1172,96 @@ async function copyText(value) {
   alert("Could not copy text. Please select and copy it manually.");
  }
 }
+
+
+/* CREATE AN ANIMATED MOTION GIF FROM THE GENERATED ARTICLE IMAGES */
+$("createMotionGifBtn").addEventListener("click", async () => {
+ const button = $("createMotionGifBtn");
+ let assets = [];
+ try { assets = JSON.parse($("imageSuggestions").dataset.assets || "[]"); } catch (error) {}
+ const usable = assets.filter(x => x.success && x.url).slice(0,4);
+ if (usable.length < 2) {
+  showMessage("motionGifMessage","Generate at least two hosted article images first.");
+  return;
+ }
+ if (typeof GIF === "undefined") {
+  showMessage("motionGifMessage","The GIF encoder library could not load. Refresh the page and try again.");
+  return;
+ }
+ button.disabled = true;
+ button.textContent = "Building animated GIF...";
+ showMessage("motionGifMessage","Creating a short motion-poster GIF from your generated images. Please wait.","success");
+ try {
+  const canvas = document.createElement("canvas");
+  canvas.width = 720;
+  canvas.height = 405;
+  const ctx = canvas.getContext("2d");
+  const gif = new GIF({
+   workers:2,
+   quality:12,
+   width:canvas.width,
+   height:canvas.height,
+   workerScript:"https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js"
+  });
+  for (const asset of usable) {
+   const img = new Image();
+   img.crossOrigin = "anonymous";
+   img.src = asset.url;
+   await new Promise((resolve,reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error("Could not load one generated image for GIF assembly. Check image delivery/CORS."));
+   });
+   for (let frame=0; frame<3; frame++) {
+    const zoom = 1 + frame * 0.025;
+    const scale = Math.max(canvas.width/img.width,canvas.height/img.height) * zoom;
+    const w = img.width * scale;
+    const h = img.height * scale;
+    const offsetX = (canvas.width-w)/2;
+    const offsetY = (canvas.height-h)/2;
+    ctx.fillStyle = "#101827";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,offsetX,offsetY,w,h);
+    gif.addFrame(canvas,{copy:true,delay:420});
+   }
+  }
+  gif.on("finished", async blob => {
+   try {
+    const form = new FormData();
+    form.append("file",blob,"article-motion-poster.gif");
+    const token = localStorage.getItem(SESSION_KEY);
+    const response = await fetch(API + "/api/images/upload-gif",{
+     method:"POST",
+     headers:{Authorization:"Bearer " + token},
+     body:form
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new Error(result.error || "GIF upload failed.");
+    const alt = "Animated motion poster illustrating " + ($("draftKeyword").value.trim() || $("draftTitle").value.trim());
+    const figure = '<figure><img src="' + escapeHTML(result.url) + '" alt="' + escapeHTML(alt) + '" loading="lazy" style="max-width:100%;height:auto"><figcaption>' + escapeHTML(alt) + '</figcaption></figure>';
+    const content = $("draftContent").value;
+    $("draftContent").value = content.replace(/<\/p>/i,"</p>" + figure);
+    updateWordCount();
+    showMessage("motionGifMessage","Animated GIF created, uploaded and inserted into the article. Save Draft to send it to Blogger.","success");
+    button.textContent = "Motion GIF Added";
+   } catch (error) {
+    showMessage("motionGifMessage",error.message);
+    button.disabled = false;
+    button.textContent = "Create Motion GIF from Generated Images";
+   }
+  });
+  gif.on("abort", () => {
+   showMessage("motionGifMessage","GIF generation was cancelled.");
+   button.disabled = false;
+   button.textContent = "Create Motion GIF from Generated Images";
+  });
+  gif.render();
+ } catch (error) {
+  showMessage("motionGifMessage",error.message);
+  button.disabled = false;
+  button.textContent = "Create Motion GIF from Generated Images";
+ }
+});
+
 
 /* GENERATE ARTICLE */
 async function generateArticleNow() {
