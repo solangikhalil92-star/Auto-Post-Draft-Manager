@@ -1197,12 +1197,16 @@ $("createMotionGifBtn").addEventListener("click", async () => {
   canvas.width = 720;
   canvas.height = 405;
   const ctx = canvas.getContext("2d");
+  const workerResponse = await fetch("https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js");
+  if (!workerResponse.ok) throw new Error("Could not load the GIF encoder worker.");
+  const workerBlob = await workerResponse.blob();
+  const workerScriptURL = URL.createObjectURL(workerBlob);
   const gif = new GIF({
    workers:2,
    quality:12,
    width:canvas.width,
    height:canvas.height,
-   workerScript:"https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js"
+   workerScript:workerScriptURL
   });
   for (const asset of usable) {
    const img = new Image();
@@ -1250,6 +1254,7 @@ $("createMotionGifBtn").addEventListener("click", async () => {
     showMessage("motionGifMessage","Animated GIF created, uploaded and inserted into the article. Save Draft to send it to Blogger.","success");
     button.textContent = "Motion GIF Added";
     objectUrls.forEach(URL.revokeObjectURL);
+    URL.revokeObjectURL(workerScriptURL);
    } catch (error) {
     showMessage("motionGifMessage",error.message);
     button.disabled = false;
