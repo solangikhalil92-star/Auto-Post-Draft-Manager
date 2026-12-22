@@ -297,11 +297,13 @@ a{color:#79aaff;overflow-wrap:anywhere}
  </div>
 
  <div class="card">
+  <h3>Semantic SEO Research Brief</h3>
+  <p class="muted">Review search intent, direct answer, entities, related topics and questions used to plan the article.</p>
+  <div id="seoBrief" class="muted">SEO research details will appear after generation.</div>
+ </div>
+ <div class="card">
   <h3>AI Image Suggestions</h3>
-  <p class="muted">
-   Image prompts and suggested alt text generated for your article.
-   These are suggestions, not uploaded images.
-  </p>
+  <p class="muted">Three or four section-matched visuals with prompts and SEO alt text. If Cloudflare Images is configured, generated images are hosted and inserted into the article automatically.</p>
   <div id="imageSuggestions" class="muted">
    Image suggestions will appear after article generation.
   </div>
@@ -334,8 +336,13 @@ a{color:#79aaff;overflow-wrap:anywhere}
  <div class="card"><h3>Your Blogs</h3><div id="blogList">Loading blogs...</div></div>
  <div class="card">
   <h3>Google Blogger Connection</h3>
-  <p class="muted">OAuth connection is not activated yet. Adding a blog manually does not connect a Google account.</p>
-  <div class="status">Blogger OAuth: Pending implementation.</div>
+  <p class="muted">Connect the Google account that owns your Blogger websites. Posts are sent as unpublished drafts only.</p>
+  <div id="bloggerConnectionStatus" class="status">Checking Blogger connection...</div>
+  <div class="row">
+   <button type="button" class="green" id="connectBloggerBtn">Connect Google Blogger</button>
+   <button type="button" class="secondary" id="syncBloggerBtn">Sync Blogger Blogs</button>
+  </div>
+  <div id="bloggerMessage" class="status hidden"></div>
  </div>
 </section>
 
@@ -1057,72 +1064,51 @@ $("draftBlog").addEventListener("change", async () => {
 });
 
 /* IMAGE SUGGESTIONS */
-function renderImageSuggestions(items) {
+
+function renderSEOBrief(brief) {
+ const box = $("seoBrief");
+ if (!brief || typeof brief !== "object") { box.textContent = "No SEO research brief returned."; return; }
+ const arr = v => Array.isArray(v) ? v : [];
+ const entities = arr(brief.entities).map(x => typeof x === "string" ? x : ((x.name || x.entity || "") + (x.relevance ? " — " + x.relevance : ""))).filter(Boolean);
+ const list = items => items.map(x => "<li>" + escapeHTML(typeof x === "string" ? x : (x.heading || x.title || JSON.stringify(x))) + "</li>").join("");
+ box.innerHTML =
+  '<div class="item"><strong>Search intent</strong><p>' + escapeHTML(brief.search_intent || "Not specified") + '</p></div>' +
+  '<div class="item"><strong>Main user question</strong><p>' + escapeHTML(brief.primary_question || "") + '</p></div>' +
+  '<div class="item"><strong>Direct answer plan</strong><p>' + escapeHTML(brief.direct_answer || "") + '</p></div>' +
+  '<div class="item"><strong>Related topics</strong><p>' + arr(brief.related_topics).map(escapeHTML).join(" · ") + '</p></div>' +
+  '<div class="item"><strong>Secondary keywords</strong><p>' + arr(brief.secondary_keywords).map(escapeHTML).join(" · ") + '</p></div>' +
+  '<div class="item"><strong>Entities and relevance</strong><ul>' + list(entities) + '</ul></div>' +
+  '<div class="item"><strong>Related questions / FAQs</strong><ul>' + list(arr(brief.related_questions)) + '</ul></div>' +
+  '<div class="item"><strong>Suggested outline</strong><ul>' + list(arr(brief.outline)) + '</ul></div>' +
+  '<div class="item"><strong>Unique value angle</strong><p>' + escapeHTML(brief.unique_value_angle || "") + '</p></div>' +
+  '<p class="muted">Research suggestions are planning signals, not verified search-volume or ranking metrics. Fact-check current claims before publishing.</p>';
+}
+
+function renderImageSuggestions(items, generatedImages, generationMessage) {
  const container = $("imageSuggestions");
-
- if (!Array.isArray(items) || !items.length) {
-  container.innerHTML =
-   "<p class='muted'>No image suggestions were returned.</p>";
-  return;
- }
-
- container.innerHTML = `
-  <strong>${items.length} Image Suggestions</strong>
-  <p class="muted">
-   These are prompts and ALT text. Actual images are not automatically
-   generated, downloaded or uploaded.
-  </p>
-
-  ${items.map((item,index) => {
-   const placement = item.placement || "Suggested placement";
-   const reference = item.poetry_reference || item.meaning || "";
+ if (!Array.isArray(items) || !items.length) { container.innerHTML = "<p class='muted'>No image suggestions were returned.</p>"; return; }
+ const assets = Array.isArray(generatedImages) ? generatedImages : [];
+ container.innerHTML = "<strong>" + items.length + " Image Suggestions</strong>" +
+  "<p class='muted'>" + escapeHTML(generationMessage || "Prompts and ALT text are ready. Actual image generation depends on Cloudflare Images configuration.") + "</p>" +
+  items.map((item,index) => {
+   const asset = assets.find(x => x.success && x.placement === item.placement) || assets.filter(x=>x.success)[index];
+   const reference = item.poetry_reference || item.poetry_meaning || "";
    const emotion = item.emotion || "";
    const prompt = item.prompt || "";
    const alt = item.alt || item.alt_text || "";
-
-   return `
-    <div class="item">
-     <strong>Image ${index+1}: ${escapeHTML(placement)}</strong>
-
-     ${reference ? `
-      <div class="image-meta">
-       <strong>Poetry meaning / reference:</strong>
-       ${escapeHTML(reference)}
-      </div>
-     ` : ""}
-
-     ${emotion ? `
-      <div class="image-meta">
-       <strong>Emotion:</strong> ${escapeHTML(emotion)}
-      </div>
-     ` : ""}
-
-     <div class="image-meta"><strong>Image prompt:</strong></div>
-     <div class="image-prompt">${escapeHTML(prompt)}</div>
-
-     <button
-      type="button"
-      class="secondary copy-button"
-      data-copy-prompt="${index}">
-      Copy Image Prompt
-     </button>
-
-     <div class="image-meta" style="margin-top:12px">
-      <strong>SEO ALT text:</strong><br>
-      ${escapeHTML(alt)}
-     </div>
-
-     <button
-      type="button"
-      class="secondary copy-button"
-      data-copy-alt="${index}">
-      Copy ALT Text
-     </button>
-    </div>
-   `;
-  }).join("")}
- `;
-
+   return '<div class="item"><strong>Image ' + (index+1) + ': ' + escapeHTML(item.placement || "Suggested placement") + '</strong>' +
+    (item.section_topic ? '<div class="image-meta"><strong>Section:</strong> ' + escapeHTML(item.section_topic) + '</div>' : '') +
+    (reference ? '<div class="image-meta"><strong>Poetry reference / meaning:</strong> ' + escapeHTML(reference) + '</div>' : '') +
+    (emotion ? '<div class="image-meta"><strong>Emotion:</strong> ' + escapeHTML(emotion) + '</div>' : '') +
+    (asset && asset.url ? '<img src="' + escapeHTML(asset.url) + '" alt="' + escapeHTML(alt) + '" loading="lazy" style="display:block;width:100%;max-width:520px;height:auto;border-radius:8px;margin:12px 0">' : '') +
+    '<div class="image-meta"><strong>Image prompt:</strong></div><div class="image-prompt">' + escapeHTML(prompt) + '</div>' +
+    '<button type="button" class="secondary copy-button" data-copy-prompt="' + index + '">Copy Image Prompt</button>' +
+    '<div class="image-meta" style="margin-top:12px"><strong>SEO ALT text:</strong><br>' + escapeHTML(alt) + '</div>' +
+    '<button type="button" class="secondary copy-button" data-copy-alt="' + index + '">Copy ALT Text</button>' +
+    (asset && asset.url ? '<div class="image-meta"><a href="' + escapeHTML(asset.url) + '" target="_blank" rel="noopener noreferrer">Open generated image</a></div>' : '') +
+    (asset && asset.success === false ? '<div class="image-meta">Image generation issue: ' + escapeHTML(asset.error || "Unknown error") + '</div>' : '') +
+    '</div>';
+  }).join("");
  container.dataset.items = JSON.stringify(items);
 }
 
@@ -1286,8 +1272,11 @@ async function generateArticleNow() {
   updateDraftLanguageDirection();
   updateWordCount();
 
+  renderSEOBrief(generated.seo_brief || result.seo_brief || {});
   renderImageSuggestions(
-   generated.image_suggestions || result.image_suggestions || []
+   generated.image_suggestions || result.image_suggestions || [],
+   generated.generated_images || result.generated_images || [],
+   generated.image_generation_message || result.image_generation_message || ""
   );
 
   const successMessage = poetryMode
@@ -1352,6 +1341,49 @@ $("clearArticleBtn").addEventListener("click", () => {
  hideMessage("generateMessage");
 });
 
+
+/* GOOGLE BLOGGER OAUTH + SYNC */
+async function refreshBloggerStatus() {
+ try {
+  const status = await api("/api/blogger/status");
+  $("bloggerConnectionStatus").textContent = status.connected
+   ? "Connected as " + (status.email || "Google account") + " | Mapped Blogger websites: " + status.mapped_blogs
+   : (status.configured ? "Google OAuth is configured. Connect your Google Blogger account." : "Google OAuth credentials are not configured in the Cloudflare Worker yet.");
+  $("connectBloggerBtn").textContent = status.connected ? "Reconnect Google Blogger" : "Connect Google Blogger";
+  $("syncBloggerBtn").disabled = !status.connected;
+ } catch (error) {
+  $("bloggerConnectionStatus").textContent = "Blogger status unavailable: " + error.message;
+ }
+}
+$("connectBloggerBtn").addEventListener("click", async () => {
+ const button = $("connectBloggerBtn");
+ button.disabled = true;
+ button.textContent = "Opening Google...";
+ try {
+  const result = await api("/api/blogger/connect",{method:"POST",body:{}});
+  if (!result.authorization_url) throw new Error("Google authorization URL was not returned.");
+  window.location.href = result.authorization_url;
+ } catch (error) {
+  showMessage("bloggerMessage",error.message);
+  button.disabled = false;
+  button.textContent = "Connect Google Blogger";
+ }
+});
+$("syncBloggerBtn").addEventListener("click", async () => {
+ const button = $("syncBloggerBtn");
+ button.disabled = true;
+ try {
+  const result = await api("/api/blogger/sync",{method:"POST",body:{}});
+  showMessage("bloggerMessage","Matched " + (result.mappings || []).length + " of " + result.remote_count + " Blogger websites.", "success");
+  await refreshBloggerStatus();
+ } catch (error) {
+  showMessage("bloggerMessage",error.message);
+ } finally {
+  button.disabled = false;
+ }
+});
+
+
 /* LOAD DASHBOARD */
 async function loadDashboard() {
  $("connectionStatus").textContent = "Loading...";
@@ -1368,6 +1400,7 @@ async function loadDashboard() {
 
   renderBlogs();
   renderDrafts();
+  await refreshBloggerStatus();
 
   try {
    const result = await api("/api/research");
@@ -1576,11 +1609,20 @@ $("draftForm").addEventListener("submit", async e => {
    body.blog_id = Number($("draftBlog").value);
   }
 
-  await api("/api/drafts", {
-   method:"POST",
-   body
-  });
-
+  await api("/api/drafts", {method:"POST",body});
+  let bloggerSaveMessage = "Saved in the manager database. Connect Google Blogger to transfer it to Blogger.";
+  try {
+   const bloggerStatus = await api("/api/blogger/status");
+   if (bloggerStatus.connected) {
+    const bloggerResult = await api("/api/blogger/save-draft", {
+     method:"POST",
+     body:{blog_id:Number($("draftBlog").value),title:body.title,content:body.content,category:body.category}
+    });
+    bloggerSaveMessage = "Saved to Blogger as an unpublished draft. Blogger post ID: " + bloggerResult.blogger_post_id;
+   }
+  } catch (bloggerError) {
+   bloggerSaveMessage = "Saved in manager database, but Blogger transfer failed: " + bloggerError.message;
+  }
   $("draftForm").reset();
   draftResearchTopics = [];
 
@@ -1602,7 +1644,7 @@ $("draftForm").addEventListener("submit", async e => {
 
   showMessage(
    "dashboardMessage",
-   "Draft saved successfully. It has NOT been published.",
+   bloggerSaveMessage,
    "success"
   );
 
