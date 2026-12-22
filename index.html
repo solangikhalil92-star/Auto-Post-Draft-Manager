@@ -121,18 +121,60 @@ a{color:#79aaff;overflow-wrap:anywhere}
  <div id="dashboardMessage" class="status hidden"></div>
 </section>
 
+
 <section class="page" id="research">
  <h2>Topic Research</h2>
+ <p class="muted">Niche-based topic discovery for your three Blogger websites.</p>
+
  <div class="card">
+  <h3>Select Website</h3>
+  <label for="researchBlog">Choose Connected Blog</label>
+  <select id="researchBlog">
+   <option value="">Select a website</option>
+  </select>
+  <div id="researchNiche" class="status">
+   Select a website to view its research niche.
+  </div>
+  <button type="button" class="green" id="fetchResearchBtn">
+   Fetch Trending Topics
+  </button>
+  <div id="fetchResearchMessage" class="status hidden"></div>
+ </div>
+
+ <div class="card">
+  <h3>Research Sources</h3>
+  <div class="check-list">
+   <div class="check-item">Google Trends — Pakistan</div>
+   <div class="check-item">Google Search Suggestions</div>
+   <div class="check-item">Google News — Niche related</div>
+  </div>
+  <p class="muted">Source availability depends on the external services. Failed sources will be reported.</p>
+ </div>
+
+ <div class="card">
+  <h3>Trending Topic Ideas</h3>
+  <div id="researchResults" class="muted">
+   Select a website and click Fetch Trending Topics.
+  </div>
+ </div>
+
+ <div class="card">
+  <h3>Manual Research Topic</h3>
   <form id="researchForm">
    <label for="researchKeyword">Keyword / Topic</label>
-   <input id="researchKeyword" required placeholder="Example: Best free SEO tools">
+   <input id="researchKeyword" required placeholder="Enter a topic">
    <label for="researchCategory">Category</label>
-   <input id="researchCategory" placeholder="SEO, Technology, Blogging">
+   <input id="researchCategory" placeholder="Enter category">
    <button type="submit">Save Research Topic</button>
   </form>
  </div>
- <div class="card"><h3>Saved Research</h3><div id="researchList" class="muted">No research loaded.</div></div>
+
+ <div class="card">
+  <h3>Saved Research</h3>
+  <div id="researchList" class="muted">
+   No saved research topics available.
+  </div>
+ </div>
 </section>
 
 <section class="page" id="creator">
