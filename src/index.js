@@ -181,6 +181,154 @@ async function getResearchIdeas(blog) {
 }
 
 
+
+function safeArticleHTML(value) {
+  return String(value || "")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+    .replace(/<(iframe|object|embed|form)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, "")
+    .replace(/(href|src)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi, '$1="#"')
+    .trim();
+}
+
+async function ensureBloggerTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS blogger_auth (id INTEGER PRIMARY KEY CHECK(id=1), email TEXT, refresh_token_enc TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS blogger_oauth_state (state TEXT PRIMARY KEY, created_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS blogger_blog_map (local_blog_id INTEGER PRIMARY KEY, blogger_blog_id TEXT NOT NULL, blogger_blog_url TEXT, updated_at TEXT NOT NULL)").run();
+}
+function base64Bytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i=0;i<binary.length;i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+async function encryptRefreshToken(value, secret) {
+  if (!secret) throw new Error("TOKEN_ENCRYPTION_KEY is required.");
+  const rawKey = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(value));
+  const all = new Uint8Array(12 + encrypted.byteLength);
+  all.set(iv,0); all.set(new Uint8Array(encrypted),12);
+  let binary = "";
+  all.forEach(b => binary += String.fromCharCode(b));
+  return btoa(binary);
+}
+async function decryptRefreshToken(value, secret) {
+  if (!secret) throw new Error("TOKEN_ENCRYPTION_KEY is missing.");
+  const all = base64Bytes(value);
+  const rawKey = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+  const clear = await crypto.subtle.decrypt({name:"AES-GCM",iv:all.slice(0,12)},key,all.slice(12));
+  return new TextDecoder().decode(clear);
+}
+function googleRedirectUri(request, env) {
+  return env.GOOGLE_REDIRECT_URI || new URL(request.url).origin + "/oauth/google/callback";
+}
+async function bloggerAccessToken(env) {
+  await ensureBloggerTables(env);
+  const auth = await env.DB.prepare("SELECT * FROM blogger_auth WHERE id=1").first();
+  if (!auth) throw new Error("Google Blogger account is not connected.");
+  const refresh = await decryptRefreshToken(auth.refresh_token_enc, env.TOKEN_ENCRYPTION_KEY);
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({
+      client_id:env.GOOGLE_CLIENT_ID,
+      client_secret:env.GOOGLE_CLIENT_SECRET,
+      refresh_token:refresh,
+      grant_type:"refresh_token"
+    })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) throw new Error(data.error_description || data.error || "Google token refresh failed.");
+  return data.access_token;
+}
+async function bloggerListBlogs(token) {
+  const res = await fetch("https://www.googleapis.com/blogger/v3/users/self/blogs?fetchUserInfo=true", {
+    headers:{Authorization:"Bearer " + token}
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error && data.error.message || "Could not read Blogger blogs.");
+  return data.items || [];
+}
+async function syncBloggerMappings(env, token) {
+  await ensureBloggerTables(env);
+  const local = await env.DB.prepare("SELECT * FROM blogs").all();
+  const remote = await bloggerListBlogs(token);
+  const normalize = v => String(v || "").replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/+$/,"").toLowerCase();
+  const mappings = [];
+  for (const blog of local.results || []) {
+    const match = remote.find(item => normalize(item.url) === normalize(blog.url));
+    if (!match) continue;
+    await env.DB.prepare(
+      "INSERT INTO blogger_blog_map (local_blog_id,blogger_blog_id,blogger_blog_url,updated_at) VALUES (?,?,?,?) ON CONFLICT(local_blog_id) DO UPDATE SET blogger_blog_id=excluded.blogger_blog_id,blogger_blog_url=excluded.blogger_blog_url,updated_at=excluded.updated_at"
+    ).bind(blog.id,String(match.id),match.url || "",new Date().toISOString()).run();
+    mappings.push({local_blog_id:blog.id,blog_name:blog.name,blogger_blog_id:match.id,url:match.url});
+  }
+  return {mappings,remote_count:remote.length};
+}
+async function createBloggerDraft(env, data) {
+  await ensureBloggerTables(env);
+  const blog = await env.DB.prepare("SELECT * FROM blogs WHERE id=?").bind(Number(data.blog_id)).first();
+  if (!blog) throw new Error("Selected local blog does not exist.");
+  const token = await bloggerAccessToken(env);
+  let mapping = await env.DB.prepare("SELECT * FROM blogger_blog_map WHERE local_blog_id=?").bind(blog.id).first();
+  if (!mapping) {
+    await syncBloggerMappings(env,token);
+    mapping = await env.DB.prepare("SELECT * FROM blogger_blog_map WHERE local_blog_id=?").bind(blog.id).first();
+  }
+  if (!mapping) throw new Error("This blog URL was not found in the connected Google account. Confirm the correct Google account owns it, then use Sync Blogger Blogs.");
+  const labels = clean(data.category,180).split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
+  const res = await fetch("https://www.googleapis.com/blogger/v3/blogs/" + encodeURIComponent(mapping.blogger_blog_id) + "/posts/?isDraft=true",{
+    method:"POST",
+    headers:{Authorization:"Bearer " + token,"Content-Type":"application/json"},
+    body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),labels})
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error && result.error.message || "Blogger draft save failed.");
+  return {success:true,published:false,status:"draft",blogger_post_id:result.id,blogger_url:result.url || "",blog_name:blog.name};
+}
+
+async function generateImageAssets(env, suggestions) {
+  if (!env.CF_ACCOUNT_ID || !env.CF_IMAGES_TOKEN) {
+    return {status:"not_configured",images:[],message:"Set CF_ACCOUNT_ID and CF_IMAGES_TOKEN to enable generated image files and public hosting."};
+  }
+  const list = (Array.isArray(suggestions) ? suggestions : []).slice(0,4);
+  const images = await Promise.all(list.map(async (item,index) => {
+    try {
+      const output = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+        prompt:clean(item.prompt,1800),
+        num_steps:4
+      });
+      let bytes;
+      if (output instanceof ArrayBuffer) bytes = new Uint8Array(output);
+      else if (output && output.image instanceof ArrayBuffer) bytes = new Uint8Array(output.image);
+      else if (output && typeof output.image === "string") bytes = base64Bytes(output.image);
+      else if (output instanceof Uint8Array) bytes = output;
+      else throw new Error("Image model returned an unsupported format.");
+      const form = new FormData();
+      form.append("file",new Blob([bytes],{type:"image/png"}),"apdm-" + Date.now() + "-" + index + ".png");
+      form.append("metadata",JSON.stringify({alt:item.alt || "",source:"Auto Post Draft Manager"}));
+      const upload = await fetch("https://api.cloudflare.com/client/v4/accounts/" + env.CF_ACCOUNT_ID + "/images/v1",{
+        method:"POST",
+        headers:{Authorization:"Bearer " + env.CF_IMAGES_TOKEN},
+        body:form
+      });
+      const data = await upload.json();
+      if (!upload.ok || !data.success) throw new Error(data.errors && data.errors[0] && data.errors[0].message || "Cloudflare Images upload failed.");
+      const variants = data.result && data.result.variants || [];
+      const publicUrl = variants.find(v=>/public/i.test(v)) || variants[0];
+      if (!publicUrl) throw new Error("No public delivery URL was returned.");
+      return {success:true,url:publicUrl,alt:item.alt || "",placement:item.placement || "",section_topic:item.section_topic || ""};
+    } catch (error) {
+      return {success:false,error:error.message,alt:item.alt || "",placement:item.placement || ""};
+    }
+  }));
+  return {status:images.some(x=>x.success)?"generated":"failed",images,message:images.filter(x=>x.success).length + " of " + images.length + " images generated."};
+}
+
 const AI_MODEL = "@cf/openai/gpt-oss-20b";
 
 function aiText(r) {
@@ -308,10 +456,46 @@ export default {
         service: APP_NAME,
         version: "3.0.0",
         database: env.DB ? "configured" : "pending",
-        bloggerOAuth: "pending",
+        bloggerOAuth: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_ENCRYPTION_KEY ? "configured" : "needs_setup",
         autoPublishing: false,
         message: "Draft-only management system"
       });
+    }
+
+
+    if (path === "/oauth/google/callback" && method === "GET") {
+      try {
+        if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
+          return new Response("OAuth setup incomplete. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY.",{status:503});
+        }
+        await ensureBloggerTables(env);
+        const state = url.searchParams.get("state") || "";
+        const code = url.searchParams.get("code") || "";
+        const saved = await env.DB.prepare("SELECT state FROM blogger_oauth_state WHERE state=?").bind(state).first();
+        if (!saved || !code) return new Response("OAuth state invalid or expired. Return to the dashboard and reconnect.",{status:400});
+        await env.DB.prepare("DELETE FROM blogger_oauth_state WHERE state=?").bind(state).run();
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token",{
+          method:"POST",
+          headers:{"Content-Type":"application/x-www-form-urlencoded"},
+          body:new URLSearchParams({
+            code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,
+            redirect_uri:googleRedirectUri(request,env),grant_type:"authorization_code"
+          })
+        });
+        const tokenData = await tokenRes.json();
+        if (!tokenRes.ok || !tokenData.refresh_token) {
+          return new Response("Google authorization failed: " + (tokenData.error_description || tokenData.error || "Refresh token missing. Revoke app access and reconnect with consent."),{status:400});
+        }
+        const encrypted = await encryptRefreshToken(tokenData.refresh_token,env.TOKEN_ENCRYPTION_KEY);
+        const profileRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo",{headers:{Authorization:"Bearer " + tokenData.access_token}});
+        const profile = profileRes.ok ? await profileRes.json() : {};
+        await env.DB.prepare("INSERT INTO blogger_auth (id,email,refresh_token_enc,updated_at) VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,refresh_token_enc=excluded.refresh_token_enc,updated_at=excluded.updated_at")
+          .bind(clean(profile.email,250),encrypted,new Date().toISOString()).run();
+        const target = env.DASHBOARD_URL || "https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/";
+        return Response.redirect(target + (target.includes("?")?"&":"?") + "blogger_connected=1",302);
+      } catch (error) {
+        return new Response("OAuth error: " + error.message,{status:500});
+      }
     }
 
     if (!env.DB) {
@@ -464,7 +648,59 @@ export default {
         const blog = await env.DB.prepare("SELECT * FROM blogs WHERE id=?").bind(blogId).first();
         if (!blog) return response({error:"Connected blog not found."},404);
         const generated = await generateArticle(env, blog, data);
+
+        if (env.CF_ACCOUNT_ID && env.CF_IMAGES_TOKEN) {
+          const generatedAssets = await generateImageAssets(env, generated.image_suggestions);
+          generated.generated_images = generatedAssets.images;
+          generated.image_generation_status = generatedAssets.status;
+          generated.image_generation_message = generatedAssets.message;
+          for (const asset of generatedAssets.images.filter(x=>x.success).reverse()) {
+            const safeAlt = String(asset.alt || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+            const figure = '<figure><img src="' + asset.url + '" alt="' + safeAlt + '" loading="lazy" style="max-width:100%;height:auto"><figcaption>' + safeAlt + '</figcaption></figure>';
+            generated.content = generated.content.replace(/<\/p>/i,"</p>" + figure);
+          }
+        } else {
+          generated.image_generation_message = "Image prompts are ready. Configure Cloudflare Images credentials to generate and host actual images.";
+        }
         return response({success:true,generated,saved:false,published:false});
+      }
+
+
+      if (path === "/api/blogger/status" && method === "GET") {
+        await ensureBloggerTables(env);
+        const auth = await env.DB.prepare("SELECT email FROM blogger_auth WHERE id=1").first();
+        const mapped = await env.DB.prepare("SELECT COUNT(*) AS total FROM blogger_blog_map").first();
+        return response({connected:!!auth,email:auth && auth.email || "",mapped_blogs:Number(mapped && mapped.total || 0),configured:!!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_ENCRYPTION_KEY)});
+      }
+
+      if (path === "/api/blogger/connect" && method === "POST") {
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
+          return response({error:"Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY Worker secrets first."},503);
+        }
+        await ensureBloggerTables(env);
+        const state = crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO blogger_oauth_state (state,created_at) VALUES (?,?)").bind(state,new Date().toISOString()).run();
+        const params = new URLSearchParams({
+          client_id:env.GOOGLE_CLIENT_ID,
+          redirect_uri:googleRedirectUri(request,env),
+          response_type:"code",
+          scope:"https://www.googleapis.com/auth/blogger openid email",
+          access_type:"offline",
+          prompt:"consent",
+          state
+        });
+        return response({authorization_url:"https://accounts.google.com/o/oauth2/v2/auth?" + params.toString()});
+      }
+
+      if (path === "/api/blogger/sync" && method === "POST") {
+        const token = await bloggerAccessToken(env);
+        return response({success:true,...await syncBloggerMappings(env,token)});
+      }
+
+      if (path === "/api/blogger/save-draft" && method === "POST") {
+        const data = await request.json();
+        if (!data.blog_id || !data.title || !data.content) return response({error:"Blog, title and content are required."},400);
+        return response(await createBloggerDraft(env,data),201);
       }
 
       // DRAFTS: List
