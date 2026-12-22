@@ -274,7 +274,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
 
    <div class="generate-box">
     <h3>One-Pad Article Generator</h3>
-    <p class="muted">Generate the complete topic-focused article in this workspace: title, HTML headings, sections, direct answer, lists, FAQs and images embedded in the article HTML when image generation is enabled. Review the single Article Content pad, then create a new unpublished post in the selected Blogger website.</p>
+    <p class="muted">Generate the complete topic-focused article in one pad. After generation, it automatically creates an UNPUBLISHED draft in the selected Blogger website. You review and publish manually in Blogger.</p>
     <button type="button" class="generate-button" id="generateArticleBtn">
      ✨ Generate Complete Article in One Pad
     </button>
@@ -285,7 +285,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
    <input id="draftDescription" maxlength="160" placeholder="AI-generated search description">
    <div class="word-info">Recommended length: 150–160 characters.</div>
 
-   <label for="draftContent">Complete Article Pad (HTML: headings, structure, text and embedded images)</label>
+   <label for="draftContent">Complete Article Pad (HTML: headings, structure, text and embedded images) — also saved automatically to selected Blogger Drafts</label>
    <textarea id="draftContent" required
     placeholder="Select a saved topic or enter the exact topic above, then generate the complete article here..."></textarea>
    <div id="articleWordCount" class="word-info">Word count: 0</div>
@@ -1277,6 +1277,48 @@ $("createMotionGifBtn").addEventListener("click", async () => {
 });
 
 
+/* AUTOMATICALLY CREATE AN UNPUBLISHED BLOGGER DRAFT AFTER GENERATION */
+async function autoSaveGeneratedArticleToBlogger() {
+ const blogId = Number($("draftBlog").value);
+ const title = $("draftTitle").value.trim();
+ const keyword = $("draftKeyword").value.trim();
+ const category = $("draftCategory").value.trim();
+ const content = $("draftContent").value.trim();
+
+ if (!blogId || !title || !content) {
+  showMessage("generateMessage","Article generated, but a selected blog/title/content is missing. Select the target blog and use Create New Blogger Post (Draft).");
+  return;
+ }
+
+ try {
+  const status = await api("/api/blogger/status");
+  if (!status.connected) {
+   showMessage("generateMessage","Article generated in the pad, but Blogger is not connected. Connect Blogger, then click Create New Blogger Post (Draft).","error");
+   return;
+  }
+
+  showMessage("generateMessage","Article generated. Creating an unpublished Blogger draft in the selected website...","success");
+  const saved = await api("/api/blogger/save-draft",{
+   method:"POST",
+   body:{blog_id:blogId,title,content,category}
+  });
+
+  try {
+   await api("/api/drafts",{
+    method:"POST",
+    body:{blog_id:blogId,title,keyword,category,description:$("draftDescription").value.trim(),content,status:"draft"}
+   });
+  } catch (dbError) {
+   console.warn("Blogger draft created; manager database save failed:",dbError);
+  }
+
+  showMessage("generateMessage","SUCCESS: Article automatically created as an UNPUBLISHED draft in "+(blogs.find(b=>Number(b.id)===blogId)?.name || "the selected Blogger website")+". Blogger post ID: "+(saved.blogger_post_id || "created")+". Review it in Blogger Posts → Drafts and publish manually when ready.","success");
+  await loadDashboard();
+ } catch (error) {
+  showMessage("generateMessage","Article is in the pad, but automatic Blogger draft creation failed: "+error.message+". You can retry using Create New Blogger Post (Draft).");
+ }
+}
+
 /* GENERATE ARTICLE */
 async function generateArticleNow() {
  if (generationInProgress) return;
@@ -1399,6 +1441,8 @@ async function generateArticleNow() {
    : "Complete article generated in the single pad. Check exact topic relevance, title, H1–H3 structure, FAQs and embedded image HTML before creating the Blogger draft.";
 
   showMessage("generateMessage", successMessage, "success");
+
+  await autoSaveGeneratedArticleToBlogger();
 
  } catch (error) {
   showMessage("generateMessage", "Generation failed: " + error.message);
