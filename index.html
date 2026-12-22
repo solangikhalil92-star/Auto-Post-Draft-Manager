@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b1120">
 <title>Auto Post Draft Manager</title>
+
 <style>
 :root{
  --bg:#0b1120;--panel:#111c30;--panel2:#17243a;
@@ -13,57 +14,48 @@
  --blue:#3984ff;--green:#18b981;--red:#ef5350;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);
- font-family:Arial, sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
 button,input,textarea,select{font:inherit}
-button{cursor:pointer;border:0;border-radius:8px;padding:11px 16px;
- background:var(--blue);color:white;font-weight:600}
+button{cursor:pointer;border:0;border-radius:8px;padding:11px 16px;background:var(--blue);color:white;font-weight:600}
 button.secondary{background:#263650}
 button.green{background:var(--green)}
 button.red{background:var(--red)}
-input,textarea,select{width:100%;padding:12px;margin:7px 0 14px;
- border:1px solid var(--line);border-radius:8px;
- background:#0b1526;color:var(--text)}
+button:disabled{opacity:.6;cursor:not-allowed}
+input,textarea,select{width:100%;padding:12px;margin:7px 0 14px;border:1px solid var(--line);border-radius:8px;background:#0b1526;color:var(--text)}
 textarea{min-height:130px;resize:vertical}
 label{font-size:13px;color:var(--muted)}
 h1,h2,h3{margin-top:0}
 .muted{color:var(--muted);font-size:13px}
 .hidden{display:none!important}
-#loginScreen{min-height:100vh;display:flex;align-items:center;
- justify-content:center;padding:20px}
-.login-card{width:100%;max-width:420px;background:var(--panel);
- padding:30px;border:1px solid var(--line);border-radius:16px}
+#loginScreen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.login-card{width:100%;max-width:420px;background:var(--panel);padding:30px;border:1px solid var(--line);border-radius:16px}
 .brand{font-size:23px;font-weight:800;margin-bottom:8px}
 #app{display:none;min-height:100vh}
-header{height:auto;min-height:70px;padding:18px 24px;
- border-bottom:1px solid var(--line);display:flex;
- align-items:center;justify-content:space-between;gap:15px}
+header{height:auto;min-height:70px;padding:18px 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:15px}
 header .brand{font-size:19px;margin:0}
 .layout{display:flex;min-height:calc(100vh - 70px)}
 aside{width:230px;padding:20px 14px;border-right:1px solid var(--line)}
-nav button{display:block;width:100%;text-align:left;
- margin:5px 0;background:transparent;color:var(--muted)}
+nav button{display:block;width:100%;text-align:left;margin:5px 0;background:transparent;color:var(--muted)}
 nav button.active,nav button:hover{background:var(--panel2);color:white}
 main{flex:1;padding:28px;min-width:0}
-.page{display:none}.page.active{display:block}
+.page{display:none}
+.page.active{display:block}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
-.card{background:var(--panel);border:1px solid var(--line);
- border-radius:12px;padding:20px;margin-bottom:16px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px;min-width:0}
 .stat{font-size:29px;font-weight:800;margin-top:10px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .row>*{flex:1}
 .item{padding:14px 0;border-bottom:1px solid var(--line)}
 .item:last-child{border:0}
 .item strong{display:block;margin-bottom:5px;overflow-wrap:anywhere}
-.status{padding:12px;border-radius:8px;margin:12px 0;
- background:#17243a;color:var(--muted);font-size:13px}
+.status{padding:12px;border-radius:8px;margin:12px 0;background:#17243a;color:var(--muted);font-size:13px}
 .status.error{color:#ffaaa7;background:#3b2029}
 .status.success{color:#8be5c0;background:#12372e}
 .top-actions{display:flex;gap:10px;align-items:center}
+a{color:#79aaff}
 @media(max-width:750px){
  .layout{display:block}
- aside{width:100%;border-right:0;border-bottom:1px solid var(--line);
- padding:10px}
+ aside{width:100%;border-right:0;border-bottom:1px solid var(--line);padding:10px}
  nav{display:flex;overflow-x:auto}
  nav button{white-space:nowrap;width:auto}
  main{padding:17px}
@@ -72,6 +64,7 @@ main{flex:1;padding:28px;min-width:0}
 }
 </style>
 </head>
+
 <body>
 
 <section id="loginScreen">
@@ -80,8 +73,7 @@ main{flex:1;padding:28px;min-width:0}
   <p class="muted">Secure administrator login</p>
   <form id="loginForm">
    <label>Admin Token</label>
-   <input id="adminToken" type="password" required
-    autocomplete="current-password" placeholder="Enter your admin token">
+   <input id="adminToken" type="password" required autocomplete="current-password" placeholder="Enter your admin token">
    <button type="submit" style="width:100%">Login</button>
   </form>
   <div id="loginMessage" class="status hidden"></div>
@@ -114,12 +106,9 @@ main{flex:1;padding:28px;min-width:0}
     <h2>Dashboard</h2>
     <p class="muted">Your Blogger draft management overview.</p>
     <div class="grid">
-     <div class="card"><div class="muted">Connected Blogs</div>
-      <div class="stat" id="blogCount">0</div></div>
-     <div class="card"><div class="muted">Saved Drafts</div>
-      <div class="stat" id="draftCount">0</div></div>
-     <div class="card"><div class="muted">Research Topics</div>
-      <div class="stat" id="researchCount">0</div></div>
+     <div class="card"><div class="muted">Connected Blogs</div><div class="stat" id="blogCount">0</div></div>
+     <div class="card"><div class="muted">Saved Drafts</div><div class="stat" id="draftCount">0</div></div>
+     <div class="card"><div class="muted">Research Topics</div><div class="stat" id="researchCount">0</div></div>
     </div>
     <div class="card">
      <div class="row">
@@ -153,9 +142,7 @@ main{flex:1;padding:28px;min-width:0}
     <div class="card">
      <form id="draftForm">
       <label>Blog</label>
-      <select id="draftBlog">
-       <option value="">Select a blog (optional)</option>
-      </select>
+      <select id="draftBlog"><option value="">Select a blog (optional)</option></select>
       <label>Post Title</label>
       <input id="draftTitle" required placeholder="Enter article title">
       <label>Target Keyword</label>
@@ -216,207 +203,185 @@ main{flex:1;padding:28px;min-width:0}
  </div>
 </div>
 
+<script>
 "use strict";
-</script>
 
-/* Auto Post Draft Manager - Compatible with Worker v1.0.0 */
+/* Auto Post Draft Manager */
 const API = "https://auto-post-draft-manager.solangikhalil92.workers.dev";
-
 const $ = id => document.getElementById(id);
 const SESSION_KEY = "apdm_session";
 
 const getSession = () => sessionStorage.getItem(SESSION_KEY);
 
-function showMessage(element, message, type="error") {
- const el = $(element);
- el.textContent = message;
- el.className = "status " + type;
+function showMessage(element,message,type="error"){
+ const el=$(element);
+ el.textContent=message;
+ el.className="status "+type;
  el.classList.remove("hidden");
 }
 
-function hideMessage(element) {
+function hideMessage(element){
  $(element).classList.add("hidden");
 }
 
-function logout(showLogin=true) {
+function logout(showLogin=true){
  sessionStorage.removeItem(SESSION_KEY);
- $("app").style.display = "none";
- $("loginScreen").style.display = "flex";
- $("adminToken").value = "";
- $("connectionStatus").textContent = "Disconnected";
-
- if (showLogin) {
-  showMessage("loginMessage", "Please log in again.", "error");
+ $("app").style.display="none";
+ $("loginScreen").style.display="flex";
+ $("adminToken").value="";
+ $("connectionStatus").textContent="Disconnected";
+ if(showLogin){
+  showMessage("loginMessage","Please log in again.","error");
  }
 }
 
-async function api(path, options={}) {
- const token = getSession();
+async function api(path,options={}){
+ const token=getSession();
+ const headers={"Content-Type":"application/json"};
 
- const headers = {
-  "Content-Type": "application/json"
- };
+ if(token) headers.Authorization="Bearer "+token;
 
- if (token) {
-  headers.Authorization = "Bearer " + token;
- }
-
- const response = await fetch(API + path, {
-  method: options.method || "GET",
+ const response=await fetch(API+path,{
+  method:options.method||"GET",
   headers,
-  body: options.body ? JSON.stringify(options.body) : undefined,
-  cache: "no-store"
+  body:options.body?JSON.stringify(options.body):undefined,
+  cache:"no-store"
  });
 
- const raw = await response.text();
- let data = {};
+ const raw=await response.text();
+ let data={};
 
- try {
-  data = raw ? JSON.parse(raw) : {};
- } catch {
+ try{
+  data=raw?JSON.parse(raw):{};
+ }catch{
   throw new Error("Invalid response from Cloudflare Worker.");
  }
 
- if (!response.ok) {
-  if (response.status === 401) {
-   throw new Error("Unauthorized. Please login with your ADMIN_TOKEN.");
-  }
-
-  if (response.status === 404) {
-   throw new Error("API route not available: " + path);
-  }
-
-  throw new Error(data.error || data.message || "Request failed: " + response.status);
+ if(!response.ok){
+  if(response.status===401) throw new Error("Unauthorized. Please check your ADMIN_TOKEN.");
+  if(response.status===404) throw new Error("API route not available: "+path);
+  throw new Error(data.error||data.message||"Request failed: "+response.status);
  }
 
  return data;
 }
 
-function getArray(data, key) {
- if (Array.isArray(data)) return data;
- if (data && Array.isArray(data[key])) return data[key];
- if (data && Array.isArray(data.items)) return data.items;
+function getArray(data,key){
+ if(Array.isArray(data)) return data;
+ if(data&&Array.isArray(data[key])) return data[key];
+ if(data&&Array.isArray(data.items)) return data.items;
  return [];
 }
 
-let blogs = [];
-let drafts = [];
-let research = [];
+let blogs=[];
+let drafts=[];
+let research=[];
 
-function escapeHTML(value) {
- return String(value ?? "").replace(/[&<>"']/g, c => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
+function escapeHTML(value){
+ return String(value??"").replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
  }[c]));
 }
 
-function renderBlogs() {
- $("blogCount").textContent = blogs.length;
+function safeBlogURL(value){
+ try{
+  const url=new URL(value);
+  return ["https:","http:"].includes(url.protocol)?url.href:"#";
+ }catch{
+  return "#";
+ }
+}
 
- $("blogList").innerHTML = blogs.length
-  ? blogs.map(b => `
-    <div class="item">
-     <strong>${escapeHTML(b.name)}</strong>
-     <a href="${escapeHTML(b.url)}"
-       target="_blank" rel="noopener"
-       style="color:#79aaff;overflow-wrap:anywhere">
-       ${escapeHTML(b.url)}
-     </a>
-    </div>
-   `).join("")
-  : "<p class='muted'>No blogs added yet.</p>";
+function renderBlogs(){
+ $("blogCount").textContent=blogs.length;
 
- $("draftBlog").innerHTML =
-  '<option value="">Select a blog (optional)</option>' +
-  blogs.map(b => `
-   <option value="${escapeHTML(b.id)}">
-    ${escapeHTML(b.name)}
-   </option>
+ $("blogList").innerHTML=blogs.length
+  ?blogs.map(b=>`
+   <div class="item">
+    <strong>${escapeHTML(b.name)}</strong>
+    <a href="${escapeHTML(safeBlogURL(b.url))}" target="_blank" rel="noopener noreferrer" style="overflow-wrap:anywhere">
+     ${escapeHTML(b.url)}
+    </a>
+   </div>
+  `).join("")
+  :"<p class='muted'>No blogs added yet.</p>";
+
+ $("draftBlog").innerHTML=
+  '<option value="">Select a blog (optional)</option>'+
+  blogs.map(b=>`
+   <option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>
   `).join("");
 }
 
-function renderDrafts() {
- $("draftCount").textContent = drafts.length;
+function renderDrafts(){
+ $("draftCount").textContent=drafts.length;
 
- $("draftList").innerHTML = drafts.length
-  ? drafts.map(d => `
-    <div class="item">
-     <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
-     <div class="muted">
-      ${escapeHTML(d.keyword || "No keyword")} ·
-      ${escapeHTML(d.category || "Uncategorized")}
-     </div>
-     <p>${escapeHTML(String(d.content || "").slice(0,220))}</p>
-     <span class="muted">
-      Status: ${escapeHTML(d.status || "draft")}
-     </span>
+ $("draftList").innerHTML=drafts.length
+  ?drafts.map(d=>`
+   <div class="item">
+    <strong>${escapeHTML(d.title||"Untitled draft")}</strong>
+    <div class="muted">
+     ${escapeHTML(d.keyword||"No keyword")} ·
+     ${escapeHTML(d.category||"Uncategorized")}
     </div>
-   `).join("")
-  : "<p class='muted'>No saved drafts yet.</p>";
+    <p>${escapeHTML(String(d.content||"").slice(0,220))}</p>
+    <span class="muted">Status: ${escapeHTML(d.status||"draft")}</span>
+   </div>
+  `).join("")
+  :"<p class='muted'>No saved drafts yet.</p>";
 
- $("recentDrafts").innerHTML = drafts.length
-  ? drafts.slice(0,5).map(d => `
-    <div class="item">
-     <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
-     <span class="muted">Draft</span>
-    </div>
-   `).join("")
-  : "No drafts available.";
+ $("recentDrafts").innerHTML=drafts.length
+  ?drafts.slice(0,5).map(d=>`
+   <div class="item">
+    <strong>${escapeHTML(d.title||"Untitled draft")}</strong>
+    <span class="muted">Draft</span>
+   </div>
+  `).join("")
+  :"No drafts available.";
 }
 
-function renderResearch() {
- $("researchCount").textContent = research.length;
+function renderResearch(){
+ $("researchCount").textContent=research.length;
 
- $("researchList").innerHTML = research.length
-  ? research.map(r => `
-    <div class="item">
-     <strong>${escapeHTML(r.keyword || "Untitled topic")}</strong>
-     <span class="muted">
-      ${escapeHTML(r.category || "General")}
-     </span>
-    </div>
-   `).join("")
-  : "<p class='muted'>Research list is not available yet. You can still save new topics.</p>";
+ $("researchList").innerHTML=research.length
+  ?research.map(r=>`
+   <div class="item">
+    <strong>${escapeHTML(r.keyword||"Untitled topic")}</strong>
+    <span class="muted">${escapeHTML(r.category||"General")}</span>
+   </div>
+  `).join("")
+  :"<p class='muted'>No saved research topics available.</p>";
 }
 
-async function loadDashboard() {
- $("connectionStatus").textContent = "Loading...";
- showMessage("dashboardMessage", "Loading dashboard data...", "success");
+async function loadDashboard(){
+ $("connectionStatus").textContent="Loading...";
+ showMessage("dashboardMessage","Loading dashboard data...","success");
 
- try {
-  /*
-   * Current Worker supports:
-   * GET /api/blogs
-   * GET /api/drafts
-   *
-   * GET /api/research is not currently implemented.
-   * Therefore research is loaded separately and is optional.
-   */
-
-  const results = await Promise.all([
+ try{
+  const results=await Promise.all([
    api("/api/blogs"),
    api("/api/drafts")
   ]);
 
-  blogs = getArray(results[0], "blogs");
-  drafts = getArray(results[1], "drafts");
+  blogs=getArray(results[0],"blogs");
+  drafts=getArray(results[1],"drafts");
 
   renderBlogs();
   renderDrafts();
 
-  try {
-   const researchResult = await api("/api/research");
-   research = getArray(researchResult, "research");
-  } catch (researchError) {
-   research = [];
+  try{
+   const researchResult=await api("/api/research");
+   research=getArray(researchResult,"research");
+  }catch(error){
+   research=[];
   }
 
   renderResearch();
-
-  $("connectionStatus").textContent = "Connected";
+  $("connectionStatus").textContent="Connected";
 
   showMessage(
    "dashboardMessage",
@@ -424,68 +389,55 @@ async function loadDashboard() {
    "success"
   );
 
- } catch (error) {
-  $("connectionStatus").textContent = "API Error";
-  showMessage("dashboardMessage", error.message, "error");
+ }catch(error){
+  $("connectionStatus").textContent="API Error";
+  showMessage("dashboardMessage",error.message,"error");
  }
 }
 
-async function openApp() {
- $("loginScreen").style.display = "none";
- $("app").style.display = "block";
+async function openApp(){
+ $("loginScreen").style.display="none";
+ $("app").style.display="block";
  await loadDashboard();
 }
 
-/* Login: validate ADMIN_TOKEN using an existing protected API route */
-$("loginForm").addEventListener("submit", async function(e) {
+/* Login */
+$("loginForm").addEventListener("submit",async function(e){
  e.preventDefault();
-
  hideMessage("loginMessage");
 
- const adminToken = $("adminToken").value.trim();
+ const adminToken=$("adminToken").value.trim();
 
- if (!adminToken) {
-  showMessage("loginMessage", "Enter your ADMIN_TOKEN.", "error");
+ if(!adminToken){
+  showMessage("loginMessage","Enter your ADMIN_TOKEN.","error");
   return;
  }
 
- const button = e.submitter;
- button.disabled = true;
- button.textContent = "Checking...";
+ const button=e.submitter;
+ button.disabled=true;
+ button.textContent="Checking...";
 
- try {
-  sessionStorage.setItem(SESSION_KEY, adminToken);
-
-  // This Worker has no /api/auth/login route.
-  // GET /api/blogs verifies the ADMIN_TOKEN.
+ try{
+  sessionStorage.setItem(SESSION_KEY,adminToken);
   await api("/api/blogs");
-
-  $("adminToken").value = "";
+  $("adminToken").value="";
   await openApp();
 
- } catch (error) {
+ }catch(error){
   sessionStorage.removeItem(SESSION_KEY);
+  showMessage("loginMessage",error.message,"error");
 
-  showMessage(
-   "loginMessage",
-   error.message,
-   "error"
-  );
-
- } finally {
-  button.disabled = false;
-  button.textContent = "Login";
+ }finally{
+  button.disabled=false;
+  button.textContent="Login";
  }
 });
 
 /* Navigation */
-document.querySelectorAll("nav button").forEach(button => {
- button.addEventListener("click", () => {
-  document.querySelectorAll("nav button")
-   .forEach(b => b.classList.remove("active"));
-
-  document.querySelectorAll(".page")
-   .forEach(p => p.classList.remove("active"));
+document.querySelectorAll("nav button").forEach(button=>{
+ button.addEventListener("click",()=>{
+  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+  document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
 
   button.classList.add("active");
   $(button.dataset.page).classList.add("active");
@@ -493,92 +445,90 @@ document.querySelectorAll("nav button").forEach(button => {
 });
 
 /* Logout and refresh */
-$("logoutBtn").addEventListener("click", () => logout(false));
-
-$("refreshBtn").addEventListener("click", loadDashboard);
-
-$("apiAddress").textContent = API;
+$("logoutBtn").addEventListener("click",()=>logout(false));
+$("refreshBtn").addEventListener("click",loadDashboard);
+$("apiAddress").textContent=API;
 
 /* Add Blogger website */
-$("blogForm").addEventListener("submit", async function(e) {
+$("blogForm").addEventListener("submit",async function(e){
  e.preventDefault();
 
- try {
-  await api("/api/blogs", {
-   method: "POST",
-   body: {
-    name: $("blogName").value.trim(),
-    url: $("blogUrl").value.trim()
+ try{
+  const url=$("blogUrl").value.trim();
+  const parsed=new URL(url);
+
+  if(!["http:","https:"].includes(parsed.protocol)){
+   throw new Error("Please enter a valid HTTP or HTTPS blog URL.");
+  }
+
+  await api("/api/blogs",{
+   method:"POST",
+   body:{
+    name:$("blogName").value.trim(),
+    url:url
    }
   });
 
   $("blogForm").reset();
   await loadDashboard();
+  showMessage("dashboardMessage","Blog saved successfully.","success");
 
-  showMessage(
-   "dashboardMessage",
-   "Blog saved successfully.",
-   "success"
-  );
-
- } catch (error) {
-  showMessage("dashboardMessage", error.message, "error");
+ }catch(error){
+  showMessage("dashboardMessage",error.message,"error");
  }
 });
 
 /* Save research topic */
-$("researchForm").addEventListener("submit", async function(e) {
+$("researchForm").addEventListener("submit",async function(e){
  e.preventDefault();
 
- try {
-  await api("/api/research", {
-   method: "POST",
-   body: {
-    keyword: $("researchKeyword").value.trim(),
-    category: $("researchCategory").value.trim()
+ try{
+  await api("/api/research",{
+   method:"POST",
+   body:{
+    keyword:$("researchKeyword").value.trim(),
+    category:$("researchCategory").value.trim()
    }
   });
 
   $("researchForm").reset();
+  showMessage("dashboardMessage","Research topic saved successfully.","success");
 
-  showMessage(
-   "dashboardMessage",
-   "Research topic saved successfully.",
-   "success"
-  );
+  try{
+   const result=await api("/api/research");
+   research=getArray(result,"research");
+   renderResearch();
+  }catch(error){}
 
- } catch (error) {
-  showMessage("dashboardMessage", error.message, "error");
+ }catch(error){
+  showMessage("dashboardMessage",error.message,"error");
  }
 });
 
 /* Save draft */
-$("draftForm").addEventListener("submit", async function(e) {
+$("draftForm").addEventListener("submit",async function(e){
  e.preventDefault();
 
- try {
-  const blogValue = $("draftBlog").value;
+ try{
+  const blogValue=$("draftBlog").value;
 
-  const body = {
-   title: $("draftTitle").value.trim(),
-   keyword: $("draftKeyword").value.trim(),
-   category: $("draftCategory").value.trim(),
-   description: $("draftDescription").value.trim(),
-   content: $("draftContent").value.trim(),
-   status: "draft"
+  const body={
+   title:$("draftTitle").value.trim(),
+   keyword:$("draftKeyword").value.trim(),
+   category:$("draftCategory").value.trim(),
+   description:$("draftDescription").value.trim(),
+   content:$("draftContent").value.trim(),
+   status:"draft"
   };
 
-  if (blogValue) {
-   body.blog_id = blogValue;
-  }
+  if(blogValue) body.blog_id=blogValue;
 
-  await api("/api/drafts", {
-   method: "POST",
+  await api("/api/drafts",{
+   method:"POST",
    body
   });
 
   $("draftForm").reset();
-
   await loadDashboard();
 
   showMessage(
@@ -589,24 +539,23 @@ $("draftForm").addEventListener("submit", async function(e) {
 
   document.querySelector('[data-page="drafts"]').click();
 
- } catch (error) {
-  showMessage("dashboardMessage", error.message, "error");
+ }catch(error){
+  showMessage("dashboardMessage",error.message,"error");
  }
 });
 
-/* Restore existing browser session */
-(async function init() {
- if (!getSession()) return;
+/* Restore browser session */
+(async function init(){
+ if(!getSession()) return;
 
- try {
-  // Verify saved ADMIN_TOKEN with a supported endpoint.
+ try{
   await api("/api/blogs");
   await openApp();
-
- } catch (error) {
+ }catch(error){
   logout(false);
  }
 })();
 </script>
+
 </body>
 </html>
