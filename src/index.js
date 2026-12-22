@@ -581,7 +581,23 @@ export default {
         if (!blog) return response({ error: "Connected blog not found" }, 404);
 
         const result = await getResearchIdeas(blog);
-        return response({ success: true, ...result });
+
+        // Replace this blog's saved topic list with fresh trend results only.
+        await env.DB.prepare("DELETE FROM research WHERE blog_id = ?").bind(blogId).run();
+        for (const topic of (result.topics || []).slice(0, 40)) {
+          await env.DB.prepare(
+            `INSERT INTO research (keyword, category, created_at, blog_id, details)
+             VALUES (?, ?, ?, ?, ?)`
+          ).bind(
+            clean(topic.title, 200),
+            clean(result.categories, 150),
+            new Date().toISOString(),
+            blogId,
+            JSON.stringify({source: topic.source || "Trending research", link: topic.link || "", niche: result.niche || ""})
+          ).run();
+        }
+
+        return response({ success: true, replaced_saved_topics: true, saved_topic_count: Math.min((result.topics || []).length, 40), ...result });
       }
 
       // RESEARCH: List saved topics
@@ -803,12 +819,20 @@ export default {
           return response({ error: "Title and content are required" }, 400);
         }
 
+        const blogId = data.blog_id ? Number(data.blog_id) : null;
+
+        // Keep only the newest Manager draft for this blog.
+        // This never deletes posts from Blogger itself.
+        if (blogId) {
+          await env.DB.prepare("DELETE FROM drafts WHERE blog_id = ?").bind(blogId).run();
+        }
+
         const result = await env.DB.prepare(
           `INSERT INTO drafts
            (blog_id, title, content, category, keyword, description, status, created_at)
            VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)`
         ).bind(
-          data.blog_id || null,
+          blogId,
           clean(data.title, 300),
           String(data.content),
           clean(data.category, 150),
