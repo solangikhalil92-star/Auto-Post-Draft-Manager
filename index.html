@@ -1192,6 +1192,7 @@ $("createMotionGifBtn").addEventListener("click", async () => {
  button.textContent = "Building animated GIF...";
  showMessage("motionGifMessage","Creating a short motion-poster GIF from your generated images. Please wait.","success");
  try {
+  const objectUrls = [];
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 405;
@@ -1205,8 +1206,13 @@ $("createMotionGifBtn").addEventListener("click", async () => {
   });
   for (const asset of usable) {
    const img = new Image();
-   img.crossOrigin = "anonymous";
-   img.src = asset.url;
+   const imageResponse = await fetch(API + "/api/images/proxy?url=" + encodeURIComponent(asset.url), {
+    headers:{Authorization:"Bearer " + localStorage.getItem(SESSION_KEY)}
+   });
+   if (!imageResponse.ok) throw new Error("Could not retrieve an image through the secure image proxy.");
+   const objectUrl = URL.createObjectURL(await imageResponse.blob());
+   objectUrls.push(objectUrl);
+   img.src = objectUrl;
    await new Promise((resolve,reject) => {
     img.onload = resolve;
     img.onerror = () => reject(new Error("Could not load one generated image for GIF assembly. Check image delivery/CORS."));
@@ -1243,6 +1249,7 @@ $("createMotionGifBtn").addEventListener("click", async () => {
     updateWordCount();
     showMessage("motionGifMessage","Animated GIF created, uploaded and inserted into the article. Save Draft to send it to Blogger.","success");
     button.textContent = "Motion GIF Added";
+    objectUrls.forEach(URL.revokeObjectURL);
    } catch (error) {
     showMessage("motionGifMessage",error.message);
     button.disabled = false;
@@ -1259,6 +1266,7 @@ $("createMotionGifBtn").addEventListener("click", async () => {
   showMessage("motionGifMessage",error.message);
   button.disabled = false;
   button.textContent = "Create Motion GIF from Generated Images";
+  if (typeof objectUrls !== "undefined") objectUrls.forEach(URL.revokeObjectURL);
  }
 });
 
