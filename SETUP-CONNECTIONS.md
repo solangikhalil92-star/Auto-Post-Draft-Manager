@@ -38,7 +38,7 @@ The article generator always creates 3–4 section-specific image prompts and SE
 
 The Worker uses Cloudflare Workers AI FLUX.1 schnell to generate still images, uploads them to Cloudflare Images, then inserts the hosted image URLs and alt text into the article. If the image credentials are absent, generation still returns the prompts and alt text.
 
-**Animated GIFs:** the current implementation creates still PNG/JPEG-style image assets, not encoded animated GIF files. A separate GIF/video generation and encoding service is required for true animated GIF output; do not label a still image as an animated GIF.
+**Animated GIF motion posters:** after at least two generated images are available, the dashboard can assemble a short animated GIF from those visuals using a subtle zoom/sequence effect, then upload it to Cloudflare Images and insert it into the article. This is a slideshow-style motion poster, not a newly generated video scene. The GIF encoder is loaded from cdnjs, so the dashboard browser must be able to access that CDN. Cloudflare Images supports animated GIF uploads and preserves animation by default.
 
 ## 3. Existing data and safety
 
