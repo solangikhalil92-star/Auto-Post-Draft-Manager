@@ -252,11 +252,12 @@ a{color:#79aaff;overflow-wrap:anywhere}
     You can also generate manually using the button below.
    </p>
 
-   <label for="draftTitle">Post Title</label>
-   <input id="draftTitle" required placeholder="Enter article title">
+   <label for="draftKeyword">Exact Article Topic / Main Search Query</label>
+   <input id="draftKeyword" required placeholder="Enter the exact topic you want the article to cover">
+   <p class="muted">This topic is the generator’s fixed subject. It will create a matching title, H1–H3 outline, article sections, FAQs and relevant images. Avoid entering a broad category instead of the specific topic.</p>
 
-   <label for="draftKeyword">Target Keyword</label>
-   <input id="draftKeyword" placeholder="Target keyword">
+   <label for="draftTitle">Article Title (optional working title)</label>
+   <input id="draftTitle" placeholder="Leave blank to generate a title that matches the exact topic">
 
    <label for="draftCategory">Category</label>
    <input id="draftCategory" placeholder="Article category">
@@ -272,10 +273,10 @@ a{color:#79aaff;overflow-wrap:anywhere}
    </div>
 
    <div class="generate-box">
-    <h3>AI Article Generator</h3>
-    <p class="muted">Generate an article and search description using Cloudflare Workers AI.</p>
+    <h3>One-Pad Article Generator</h3>
+    <p class="muted">Generate the complete topic-focused article in this workspace: title, HTML headings, sections, direct answer, lists, FAQs and images embedded in the article HTML when image generation is enabled. Review the single Article Content pad, then create a new unpublished post in the selected Blogger website.</p>
     <button type="button" class="generate-button" id="generateArticleBtn">
-     ✨ Generate Article with AI
+     ✨ Generate Complete Article in One Pad
     </button>
     <div id="generateMessage" class="status hidden"></div>
    </div>
@@ -284,26 +285,26 @@ a{color:#79aaff;overflow-wrap:anywhere}
    <input id="draftDescription" maxlength="160" placeholder="AI-generated search description">
    <div class="word-info">Recommended length: 150–160 characters.</div>
 
-   <label for="draftContent">Article Content</label>
+   <label for="draftContent">Complete Article Pad (HTML: headings, structure, text and embedded images)</label>
    <textarea id="draftContent" required
-    placeholder="Select a saved topic or click Generate Article with AI..."></textarea>
+    placeholder="Select a saved topic or enter the exact topic above, then generate the complete article here..."></textarea>
    <div id="articleWordCount" class="word-info">Word count: 0</div>
 
    <div class="row">
     <button type="button" class="secondary" id="clearArticleBtn">Clear Article</button>
-    <button type="submit" class="green" id="saveDraftBtn">Save Draft to Blogger</button>
+    <button type="submit" class="green" id="saveDraftBtn">Create New Blogger Post (Draft)</button>
    </div>
   </form>
  </div>
 
  <div class="card">
-  <h3>Semantic SEO Research Brief</h3>
-  <p class="muted">Review search intent, direct answer, entities, related topics and questions used to plan the article.</p>
+  <h3>SEO Planning Details — Same Generator Workspace</h3>
+  <p class="muted">Supporting research for the article generated in the single pad. The complete publish-ready article remains together in Article Content.</p>
   <div id="seoBrief" class="muted">SEO research details will appear after generation.</div>
  </div>
  <div class="card">
-  <h3>AI Image Suggestions</h3>
-  <p class="muted">Three or four section-matched visuals with prompts and SEO alt text. If Cloudflare Images is configured, generated images are hosted and inserted into the article automatically.</p>
+  <h3>Article Images — Embedded in the Same Article Pad</h3>
+  <p class="muted">When Cloudflare image credentials are configured, generated images are hosted and their figure/img/alt/caption HTML is inserted directly into Article Content under matching headings. Without image setup, this panel displays prompts only; those are not actual embedded images.</p>
   <div id="imageSuggestions" class="muted">
    Image suggestions will appear after article generation.
   </div>
@@ -1394,8 +1395,8 @@ async function generateArticleNow() {
   );
 
   const successMessage = poetryMode
-   ? "Poetry-aware article generated. Check the English explanations, Urdu poetry blocks and image meanings before saving."
-   : "Article and Meta Description generated successfully. Review and edit before saving.";
+   ? "Complete topic-focused article generated in the single pad. Check English explanations, Urdu poetry blocks and whether actual image URLs are embedded before creating the Blogger draft."
+   : "Complete article generated in the single pad. Check exact topic relevance, title, H1–H3 structure, FAQs and embedded image HTML before creating the Blogger draft.";
 
   showMessage("generateMessage", successMessage, "success");
 
@@ -1406,7 +1407,7 @@ async function generateArticleNow() {
  } finally {
   generationInProgress = false;
   button.disabled = false;
-  button.textContent = "✨ Generate Article with AI";
+  button.textContent = "✨ Generate Complete Article in One Pad";
  }
 }
 
@@ -1726,7 +1727,7 @@ $("draftForm").addEventListener("submit", async e => {
    body:{blog_id:body.blog_id,title:body.title,content:body.content,category:body.category}
   });
   await api("/api/drafts", {method:"POST",body});
-  const bloggerSaveMessage = "Sent to Blogger successfully as an unpublished draft. Blogger post ID: " + bloggerResult.blogger_post_id;
+  const bloggerSaveMessage = "Created a NEW Blogger post in Drafts for the selected website. It is unpublished and ready for your manual review. Blogger post ID: " + bloggerResult.blogger_post_id;
   $("draftForm").reset();
   draftResearchTopics = [];
 
@@ -1759,7 +1760,7 @@ $("draftForm").addEventListener("submit", async e => {
 
  } finally {
   button.disabled = false;
-  button.textContent = "Save Draft";
+  button.textContent = "Create New Blogger Post (Draft)";
  }
 });
 
