@@ -291,7 +291,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
 
    <div class="row">
     <button type="button" class="secondary" id="clearArticleBtn">Clear Article</button>
-    <button type="submit" class="green" id="saveDraftBtn">Save Draft</button>
+    <button type="submit" class="green" id="saveDraftBtn">Save Draft to Blogger</button>
    </div>
   </form>
  </div>
@@ -880,7 +880,7 @@ $("researchResults").addEventListener("click", async e => {
 
  const info = researchNicheForUI(blog);
  button.disabled = true;
- button.textContent = "Saving...";
+ button.textContent = "Sending to Blogger Draft...";
 
  const safeLink = safeExternalURL(topic.link || topic.url || "");
 
@@ -1715,28 +1715,18 @@ $("draftForm").addEventListener("submit", async e => {
    status:"draft"
   };
 
-  if (!body.title || !body.content) {
-   throw new Error("Title and article content are required.");
-  }
+  if (!body.title || !body.content) throw new Error("Title and article content are required.");
+  if (!$("draftBlog").value) throw new Error("Select the target Blogger blog first.");
+  body.blog_id = Number($("draftBlog").value);
 
-  if ($("draftBlog").value) {
-   body.blog_id = Number($("draftBlog").value);
-  }
-
+  const bloggerStatus = await api("/api/blogger/status");
+  if (!bloggerStatus.connected) throw new Error("Connect Google Blogger first. This save action sends directly to Blogger Drafts.");
+  const bloggerResult = await api("/api/blogger/save-draft", {
+   method:"POST",
+   body:{blog_id:body.blog_id,title:body.title,content:body.content,category:body.category}
+  });
   await api("/api/drafts", {method:"POST",body});
-  let bloggerSaveMessage = "Saved in the manager database. Connect Google Blogger to transfer it to Blogger.";
-  try {
-   const bloggerStatus = await api("/api/blogger/status");
-   if (bloggerStatus.connected) {
-    const bloggerResult = await api("/api/blogger/save-draft", {
-     method:"POST",
-     body:{blog_id:Number($("draftBlog").value),title:body.title,content:body.content,category:body.category}
-    });
-    bloggerSaveMessage = "Saved to Blogger as an unpublished draft. Blogger post ID: " + bloggerResult.blogger_post_id;
-   }
-  } catch (bloggerError) {
-   bloggerSaveMessage = "Saved in manager database, but Blogger transfer failed: " + bloggerError.message;
-  }
+  const bloggerSaveMessage = "Sent to Blogger successfully as an unpublished draft. Blogger post ID: " + bloggerResult.blogger_post_id;
   $("draftForm").reset();
   draftResearchTopics = [];
 
