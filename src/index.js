@@ -703,7 +703,7 @@ export default {
             topic:generated.keyword,
             title:generated.title,
             category:generated.category,
-            niche:generated.niche || ""
+            niche:niche.niche || ""
           });
           generated.generated_images = generatedAssets.images;
           generated.image_generation_status = generatedAssets.status;
