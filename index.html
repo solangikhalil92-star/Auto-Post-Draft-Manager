@@ -103,11 +103,27 @@ a{color:#79aaff;overflow-wrap:anywhere}
  width:100%;background:var(--green);padding:14px;font-size:15px;
 }
 .word-info{font-size:12px;color:var(--muted);margin-top:-8px}
-#imageSuggestions .item{padding:12px 0}
-#imageSuggestions p{overflow-wrap:anywhere}
-#draftContent[dir="rtl"],#draftTitle[dir="rtl"],
-#draftDescription[dir="rtl"]{
- text-align:right;direction:rtl;
+#imageSuggestions .item{padding:14px 0}
+#imageSuggestions p{overflow-wrap:anywhere;line-height:1.6}
+.image-prompt{
+ background:#0b1526;border:1px solid var(--line);
+ border-radius:8px;padding:12px;margin:10px 0;
+ white-space:pre-wrap;overflow-wrap:anywhere;
+ font-size:13px;line-height:1.6;
+}
+.image-meta{
+ color:var(--muted);font-size:12px;line-height:1.6;
+ margin:7px 0;
+}
+.copy-button{padding:8px 12px;font-size:12px}
+.poetry-note{
+ background:#17243a;border:1px solid #34547a;
+ border-radius:9px;padding:13px;margin:12px 0;
+ color:#c7d9f5;font-size:13px;line-height:1.6;
+}
+#draftContent{
+ direction:ltr;
+ text-align:left;
 }
 @media(max-width:750px){
  .layout{display:block}
@@ -245,6 +261,16 @@ a{color:#79aaff;overflow-wrap:anywhere}
    <label for="draftCategory">Category</label>
    <input id="draftCategory" placeholder="Article category">
 
+   <div id="poetryProfileNotice" class="poetry-note hidden">
+    <strong>Urdu Shayri Here — Poetry-Aware Mode</strong>
+    <p>
+     Article language: English. Poetry lines: Urdu script only.
+     Image prompts will be based on the actual meaning and emotion
+     of the poetry. The article editor stays left-to-right because
+     the generated HTML contains its own right-to-left Urdu blocks.
+    </p>
+   </div>
+
    <div class="generate-box">
     <h3>AI Article Generator</h3>
     <p class="muted">Generate an article and search description using Cloudflare Workers AI.</p>
@@ -272,8 +298,13 @@ a{color:#79aaff;overflow-wrap:anywhere}
 
  <div class="card">
   <h3>AI Image Suggestions</h3>
-  <p class="muted">Image prompts and suggested alt text generated for your article. These are suggestions, not uploaded images.</p>
-  <div id="imageSuggestions" class="muted">Image suggestions will appear after article generation.</div>
+  <p class="muted">
+   Image prompts and suggested alt text generated for your article.
+   These are suggestions, not uploaded images.
+  </p>
+  <div id="imageSuggestions" class="muted">
+   Image suggestions will appear after article generation.
+  </div>
  </div>
 
  <div class="card">
@@ -321,6 +352,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
     <option value="1500-2000">1,500–2,000 words</option>
     <option value="topic-based">Automatically according to topic</option>
    </select>
+
    <label for="settingStyle">Writing Style</label>
    <select id="settingStyle">
     <option>Professional and conversational</option>
@@ -328,6 +360,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
     <option>News and editorial</option>
     <option>Detailed expert guide</option>
    </select>
+
    <label for="settingLanguage">Content Language</label>
    <select id="settingLanguage">
     <option>English</option>
@@ -335,12 +368,14 @@ a{color:#79aaff;overflow-wrap:anywhere}
     <option>Roman Urdu</option>
     <option value="blog-language">Automatically detect blog language</option>
    </select>
+
    <label for="settingLinks">Link Strategy</label>
    <select id="settingLinks">
     <option>Both internal and external</option>
     <option>Internal only</option>
     <option>External only</option>
    </select>
+
    <label for="settingImages">Images per Article</label>
    <select id="settingImages">
     <option>3-4 relevant images</option>
@@ -348,9 +383,26 @@ a{color:#79aaff;overflow-wrap:anywhere}
     <option>5-6 relevant images</option>
     <option>Only when relevant</option>
    </select>
+
    <button type="submit" class="green">Save Content Settings</button>
   </form>
   <div id="settingsMessage" class="status hidden"></div>
+ </div>
+
+ <div class="card">
+  <h3>Poetry-Aware Content Generation</h3>
+  <p class="muted">
+   This profile is automatically selected for Urdu Shayri Here.
+   It does not change the content profile of your other blogs.
+  </p>
+  <div class="status success">
+   Urdu Shayri Here: English article + Urdu-script poetry +
+   meaning-matched image prompts.
+  </div>
+  <div class="status">
+   Images are returned as prompts and ALT text. Actual image creation
+   or upload is not included in this version.
+  </div>
  </div>
 
  <div class="card">
@@ -379,6 +431,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
   <p class="muted">Automatic publishing is disabled. Review and publish posts manually in Blogger.</p>
   <div class="status success">AUTO_PUBLISH: FALSE — DRAFT ONLY</div>
  </div>
+
  <div class="card">
   <h3>Backend</h3>
   <p class="muted">Cloudflare Worker API</p>
@@ -449,12 +502,12 @@ function getArray(data, key) {
  return [];
 }
 
-function safeBlogURL(value) {
+function safeExternalURL(value) {
  try {
   const url = new URL(value);
   if (url.protocol === "https:" || url.protocol === "http:") return url.href;
  } catch (error) {}
- return "#";
+ return "";
 }
 
 function parseDetails(value) {
@@ -513,6 +566,7 @@ function savePreferences() {
   linkStrategy: $("settingLinks").value,
   images: $("settingImages").value
  };
+
  localStorage.setItem(PREF_KEY, JSON.stringify(p));
  renderPreferences();
  return p;
@@ -546,6 +600,7 @@ function loadQualitySettings() {
  let saved = {};
  try { saved = JSON.parse(localStorage.getItem(QUALITY_KEY) || "{}"); }
  catch (error) {}
+
  QUALITY_IDS.forEach(id => {
   $(id).checked = saved[id] !== undefined ? saved[id] : true;
  });
@@ -566,31 +621,47 @@ $("saveQualitySettings").addEventListener("click", () => {
 function researchNicheForUI(blog) {
  const name = String(blog?.name || "").toLowerCase();
  const url = String(blog?.url || "").toLowerCase();
+ const value = name + " " + url;
 
- if (name.includes("newzz4bolly") || url.includes("newzz4bolly") || name.includes("bollywood")) {
+ if (
+  value.includes("newzz4bolly") ||
+  value.includes("bollywood") ||
+  value.includes("bolly")
+ ) {
   return {
    niche:"Bollywood and Entertainment",
+   profile:"standard",
    categories:["Bollywood","Celebrities","Movies","Reviews","Trailers","OTT","Box Office"]
   };
  }
 
- if (name.includes("breaking news") || name.includes("news 4daily") ||
-     url.includes("news4daily") || url.includes("breakingnews")) {
+ if (
+  value.includes("breakingnews") ||
+  value.includes("news 4daily") ||
+  value.includes("news4daily")
+ ) {
   return {
    niche:"General News and Current Affairs",
+   profile:"standard",
    categories:["Breaking News","Pakistan News","World News","Technology","Current Affairs"]
   };
  }
 
- if (name.includes("urdu") || name.includes("shayri") || url.includes("urdushayrihere")) {
+ if (
+  value.includes("urdu") ||
+  value.includes("shayri") ||
+  value.includes("shayari")
+ ) {
   return {
    niche:"Urdu Poetry and Literature",
+   profile:"urdu_poetry_english_article",
    categories:["Urdu Shayari","Mohabbat","Sad Poetry","2 Line Poetry","Urdu Poets"]
   };
  }
 
  return {
   niche:"General Topics",
+  profile:"standard",
   categories:["General","Technology","News","Education"]
  };
 }
@@ -599,32 +670,46 @@ function selectedResearchBlog() {
  return blogs.find(b => String(b.id) === String($("researchBlog").value));
 }
 
+function selectedDraftBlog() {
+ return blogs.find(b => String(b.id) === String($("draftBlog").value));
+}
+
 /* BLOG RENDERING */
 function renderBlogs() {
  $("blogCount").textContent = blogs.length;
 
- $("blogList").innerHTML = blogs.length ? blogs.map(b => `
-  <div class="item">
-   <strong>${escapeHTML(b.name)}</strong>
-   <a href="${escapeHTML(safeBlogURL(b.url))}" target="_blank" rel="noopener noreferrer">
-    ${escapeHTML(b.url)}
-   </a>
-  </div>
- `).join("") : "<p class='muted'>No blogs added yet.</p>";
+ $("blogList").innerHTML = blogs.length ? blogs.map(b => {
+  const url = safeExternalURL(b.url);
+  return `
+   <div class="item">
+    <strong>${escapeHTML(b.name)}</strong>
+    ${url
+     ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(b.url)}</a>`
+     : `<span class="muted">${escapeHTML(b.url)}</span>`
+    }
+   </div>
+  `;
+ }).join("") : "<p class='muted'>No blogs added yet.</p>";
 
  const draftSelect = $("draftBlog");
  const oldDraft = draftSelect.value;
+
  draftSelect.innerHTML = '<option value="">Select a blog</option>' +
   blogs.map(b => `<option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>`).join("");
 
- if (blogs.some(b => String(b.id) === oldDraft)) draftSelect.value = oldDraft;
+ if (blogs.some(b => String(b.id) === oldDraft)) {
+  draftSelect.value = oldDraft;
+ }
 
  const researchSelect = $("researchBlog");
  const oldResearch = researchSelect.value;
+
  researchSelect.innerHTML = '<option value="">Select a website</option>' +
   blogs.map(b => `<option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>`).join("");
 
- if (blogs.some(b => String(b.id) === oldResearch)) researchSelect.value = oldResearch;
+ if (blogs.some(b => String(b.id) === oldResearch)) {
+  researchSelect.value = oldResearch;
+ }
 }
 
 function renderDrafts() {
@@ -633,15 +718,23 @@ function renderDrafts() {
  $("draftList").innerHTML = drafts.length ? drafts.map(d => `
   <div class="item">
    <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
-   <div class="muted">${escapeHTML(d.keyword || "No keyword")} · ${escapeHTML(d.category || "Uncategorized")}</div>
+   <div class="muted">
+    ${escapeHTML(d.keyword || "No keyword")} ·
+    ${escapeHTML(d.category || "Uncategorized")}
+   </div>
    <p>${escapeHTML(String(d.content || "").replace(/<[^>]*>/g, " ").slice(0,220))}</p>
    <span class="muted">Status: ${escapeHTML(d.status || "draft")}</span>
   </div>
  `).join("") : "<p class='muted'>No saved drafts yet.</p>";
 
- $("recentDrafts").innerHTML = drafts.length ? drafts.slice(0,5).map(d => `
-  <div class="item"><strong>${escapeHTML(d.title || "Untitled draft")}</strong><span class="muted">Draft</span></div>
- `).join("") : "No drafts available.";
+ $("recentDrafts").innerHTML = drafts.length
+  ? drafts.slice(0,5).map(d => `
+    <div class="item">
+     <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
+     <span class="muted">Draft</span>
+    </div>
+   `).join("")
+  : "No drafts available.";
 }
 
 function renderResearch() {
@@ -653,7 +746,9 @@ function renderResearch() {
    <div class="item">
     <strong>${escapeHTML(r.keyword || "Untitled topic")}</strong>
     <span class="muted">${escapeHTML(r.category || "General")}</span>
-    ${details.source ? `<div class="muted">Source: ${escapeHTML(details.source)}</div>` : ""}
+    ${details.source
+     ? `<div class="muted">Source: ${escapeHTML(details.source)}</div>`
+     : ""}
    </div>
   `;
  }).join("") : "<p class='muted'>No saved research topics available.</p>";
@@ -662,37 +757,24 @@ function renderResearch() {
 /* RESEARCH NICHE */
 function updateResearchNiche() {
  const blog = selectedResearchBlog();
+
  if (!blog) {
   $("researchNiche").textContent = "Select a website to view its research niche.";
   return;
  }
- const info = researchNicheForUI(blog);
- $("researchNiche").textContent =
-  "Website: " + blog.name + " | Niche: " + info.niche +
-  " | Categories: " + info.categories.join(", ");
-}
 
-async function loadResearchForBlog() {
- const blog = selectedResearchBlog();
- if (!blog) {
-  research = [];
-  renderResearch();
-  updateResearchNiche();
-  return;
- }
- updateResearchNiche();
- try {
-  const result = await api("/api/research?blog_id=" + encodeURIComponent(blog.id));
-  research = getArray(result, "research");
-  renderResearch();
- } catch (error) {
-  showMessage("fetchResearchMessage", error.message);
- }
+ const info = researchNicheForUI(blog);
+
+ $("researchNiche").textContent =
+  "Website: " + blog.name +
+  " | Niche: " + info.niche +
+  " | Categories: " + info.categories.join(", ");
 }
 
 /* FETCH TOPIC IDEAS */
 function renderFetchedTopics() {
  const container = $("researchResults");
+
  if (!fetchedTopics.length) {
   container.innerHTML = "<p class='muted'>No topic ideas returned. Try again later.</p>";
   return;
@@ -701,12 +783,15 @@ function renderFetchedTopics() {
  container.innerHTML = fetchedTopics.map((topic,index) => {
   const title = topic.title || topic.keyword || topic.query || "Untitled topic";
   const source = topic.source || "Research source";
-  const link = safeBlogURL(topic.link || topic.url || "");
+  const link = safeExternalURL(topic.link || topic.url || "");
+
   return `
    <div class="item">
     <strong>${escapeHTML(title)}</strong>
     <div class="muted">Source: ${escapeHTML(source)}</div>
-    ${link !== "#" ? `<p><a href="${escapeHTML(link)}" target="_blank" rel="noopener noreferrer">View source</a></p>` : ""}
+    ${link
+     ? `<p><a href="${escapeHTML(link)}" target="_blank" rel="noopener noreferrer">View source</a></p>`
+     : ""}
     <button type="button" class="green" data-save-topic="${index}">Save Topic</button>
    </div>
   `;
@@ -715,6 +800,7 @@ function renderFetchedTopics() {
 
 $("fetchResearchBtn").addEventListener("click", async () => {
  const blog = selectedResearchBlog();
+
  if (!blog) {
   showMessage("fetchResearchMessage", "Please select a connected website first.");
   return;
@@ -731,17 +817,25 @@ $("fetchResearchBtn").addEventListener("click", async () => {
    method:"POST",
    body:{blog_id:Number(blog.id)}
   });
+
   fetchedTopics = getArray(result, "topics");
   renderFetchedTopics();
 
   const errors = getArray(result, "errors");
-  let message = fetchedTopics.length + " topic ideas fetched for " + blog.name + ".";
-  if (errors.length) message += " Some sources were unavailable.";
+  let message = fetchedTopics.length +
+   " topic ideas fetched for " + blog.name + ".";
+
+  if (errors.length) {
+   message += " Some sources were unavailable.";
+  }
+
   showMessage("fetchResearchMessage", message, "success");
+
  } catch (error) {
   fetchedTopics = [];
   $("researchResults").textContent = "Could not fetch topics.";
   showMessage("fetchResearchMessage", error.message);
+
  } finally {
   button.disabled = false;
   button.textContent = "Fetch Trending Topics";
@@ -754,6 +848,7 @@ $("researchResults").addEventListener("click", async e => {
  if (!button) return;
 
  const blog = selectedResearchBlog();
+
  if (!blog) {
   showMessage("fetchResearchMessage", "Select a website first.");
   return;
@@ -762,7 +857,10 @@ $("researchResults").addEventListener("click", async e => {
  const topic = fetchedTopics[Number(button.dataset.saveTopic)];
  if (!topic) return;
 
- const keyword = String(topic.title || topic.keyword || topic.query || "").trim();
+ const keyword = String(
+  topic.title || topic.keyword || topic.query || ""
+ ).trim();
+
  if (!keyword) {
   showMessage("fetchResearchMessage", "Topic title is missing.");
   return;
@@ -772,7 +870,7 @@ $("researchResults").addEventListener("click", async e => {
  button.disabled = true;
  button.textContent = "Saving...";
 
- const safeLink = safeBlogURL(topic.link || topic.url || "");
+ const safeLink = safeExternalURL(topic.link || topic.url || "");
 
  try {
   await api("/api/research", {
@@ -783,14 +881,21 @@ $("researchResults").addEventListener("click", async e => {
     blog_id:Number(blog.id),
     details:{
      source:topic.source || "Topic discovery",
-     link:safeLink !== "#" ? safeLink : "",
+     link:safeLink,
      niche:info.niche
     }
    }
   });
+
   await loadResearchForBlog();
   button.textContent = "Saved";
-  showMessage("fetchResearchMessage", "Topic saved for " + blog.name + ".", "success");
+
+  showMessage(
+   "fetchResearchMessage",
+   "Topic saved for " + blog.name + ".",
+   "success"
+  );
+
  } catch (error) {
   button.disabled = false;
   button.textContent = "Save Topic";
@@ -800,10 +905,36 @@ $("researchResults").addEventListener("click", async e => {
 
 $("researchBlog").addEventListener("change", () => {
  fetchedTopics = [];
- $("researchResults").textContent = "Select a website and click Fetch Trending Topics.";
+ $("researchResults").textContent =
+  "Select a website and click Fetch Trending Topics.";
  hideMessage("fetchResearchMessage");
  loadResearchForBlog();
 });
+
+async function loadResearchForBlog() {
+ const blog = selectedResearchBlog();
+
+ if (!blog) {
+  research = [];
+  renderResearch();
+  updateResearchNiche();
+  return;
+ }
+
+ updateResearchNiche();
+
+ try {
+  const result = await api(
+   "/api/research?blog_id=" + encodeURIComponent(blog.id)
+  );
+
+  research = getArray(result, "research");
+  renderResearch();
+
+ } catch (error) {
+  showMessage("fetchResearchMessage", error.message);
+ }
+}
 
 /* DRAFT RESEARCH TOPICS */
 async function loadDraftResearchTopics() {
@@ -814,91 +945,250 @@ async function loadDraftResearchTopics() {
  select.innerHTML = '<option value="">Choose a saved research topic</option>';
  select.disabled = true;
  hideMessage("draftTopicMessage");
+ updateDraftLanguageDirection();
 
  if (!blogId) {
   select.innerHTML = '<option value="">Select a blog first</option>';
-  showMessage("draftTopicMessage", "Select a blog to load its saved research topics.");
+  showMessage(
+   "draftTopicMessage",
+   "Select a blog to load its saved research topics."
+  );
   return;
  }
 
  try {
-  const result = await api("/api/research?blog_id=" + encodeURIComponent(blogId));
+  const result = await api(
+   "/api/research?blog_id=" + encodeURIComponent(blogId)
+  );
+
   draftResearchTopics = getArray(result, "research");
 
   if (!draftResearchTopics.length) {
    select.innerHTML = '<option value="">No saved topics for this blog</option>';
-   showMessage("draftTopicMessage", "No saved topics found. Save topics in Topic Research first.");
+
+   showMessage(
+    "draftTopicMessage",
+    "No saved topics found. Save topics in Topic Research first."
+   );
    return;
   }
 
-  select.innerHTML = '<option value="">Choose a saved research topic</option>' +
+  select.innerHTML =
+   '<option value="">Choose a saved research topic</option>' +
    draftResearchTopics.map((topic,index) => `
     <option value="${escapeHTML(topic.id ?? index)}">
-     ${escapeHTML(topic.keyword || "Untitled topic")}${topic.category ? " — " + escapeHTML(topic.category) : ""}
+     ${escapeHTML(topic.keyword || "Untitled topic")}
+     ${topic.category ? " — " + escapeHTML(topic.category) : ""}
     </option>
    `).join("");
 
-  showMessage("draftTopicMessage", draftResearchTopics.length + " saved topic(s) loaded.", "success");
+  showMessage(
+   "draftTopicMessage",
+   draftResearchTopics.length + " saved topic(s) loaded.",
+   "success"
+  );
+
  } catch (error) {
   select.innerHTML = '<option value="">Could not load saved topics</option>';
   showMessage("draftTopicMessage", error.message);
+
  } finally {
   select.disabled = false;
  }
 }
 
-$("draftBlog").addEventListener("change", async () => {
- await loadDraftResearchTopics();
- updateDraftLanguageDirection();
-});
+/* LANGUAGE AND BLOG PROFILE */
+function isUrduPoetryBlog(blog) {
+ if (!blog) return false;
+ return researchNicheForUI(blog).profile === "urdu_poetry_english_article";
+}
 
-/* LANGUAGE AND WORD COUNT */
 function getGenerationLanguage(blog) {
  const prefs = readPreferences();
- if (prefs.language !== "blog-language") return prefs.language;
 
- const niche = researchNicheForUI(blog);
- return niche.niche === "Urdu Poetry and Literature" ? "Urdu" : "English";
+ // Poetry profile always uses English prose.
+ // Urdu couplets are formatted separately by the Worker.
+ if (isUrduPoetryBlog(blog)) {
+  return "English";
+ }
+
+ if (prefs.language === "blog-language") {
+  return "English";
+ }
+
+ return prefs.language;
 }
 
 function updateDraftLanguageDirection() {
- const blog = blogs.find(b => String(b.id) === String($("draftBlog").value));
- const language = blog ? getGenerationLanguage(blog) : "English";
- const rtl = language === "Urdu";
+ const blog = selectedDraftBlog();
+ const poetryMode = isUrduPoetryBlog(blog);
 
+ // Mixed English/Urdu HTML must remain LTR in the textarea.
+ // Urdu poetry blocks carry their own dir="rtl" attributes.
  ["draftTitle","draftDescription","draftContent"].forEach(id => {
-  $(id).dir = rtl ? "rtl" : "ltr";
-  $(id).lang = rtl ? "ur" : "en";
+  $(id).dir = "ltr";
+  $(id).lang = "en";
  });
+
+ $("poetryProfileNotice").classList.toggle("hidden", !poetryMode);
 }
 
 function getTargetWordCount() {
  const length = readPreferences().articleLength;
+
  if (length === "800-1000") return 900;
  if (length === "1500-2000") return 1700;
  if (length === "topic-based") return 1100;
+
  return 1100;
 }
 
 function updateWordCount() {
  const text = $("draftContent").value.replace(/<[^>]*>/g, " ").trim();
  const count = text ? text.split(/\s+/).length : 0;
+
  $("articleWordCount").textContent = "Word count: " + count;
 }
 
 $("draftContent").addEventListener("input", updateWordCount);
+
+$("draftBlog").addEventListener("change", async () => {
+ await loadDraftResearchTopics();
+});
+
+/* IMAGE SUGGESTIONS */
+function renderImageSuggestions(items) {
+ const container = $("imageSuggestions");
+
+ if (!Array.isArray(items) || !items.length) {
+  container.innerHTML =
+   "<p class='muted'>No image suggestions were returned.</p>";
+  return;
+ }
+
+ container.innerHTML = `
+  <strong>${items.length} Image Suggestions</strong>
+  <p class="muted">
+   These are prompts and ALT text. Actual images are not automatically
+   generated, downloaded or uploaded.
+  </p>
+
+  ${items.map((item,index) => {
+   const placement = item.placement || "Suggested placement";
+   const reference = item.poetry_reference || item.meaning || "";
+   const emotion = item.emotion || "";
+   const prompt = item.prompt || "";
+   const alt = item.alt || item.alt_text || "";
+
+   return `
+    <div class="item">
+     <strong>Image ${index+1}: ${escapeHTML(placement)}</strong>
+
+     ${reference ? `
+      <div class="image-meta">
+       <strong>Poetry meaning / reference:</strong>
+       ${escapeHTML(reference)}
+      </div>
+     ` : ""}
+
+     ${emotion ? `
+      <div class="image-meta">
+       <strong>Emotion:</strong> ${escapeHTML(emotion)}
+      </div>
+     ` : ""}
+
+     <div class="image-meta"><strong>Image prompt:</strong></div>
+     <div class="image-prompt">${escapeHTML(prompt)}</div>
+
+     <button
+      type="button"
+      class="secondary copy-button"
+      data-copy-prompt="${index}">
+      Copy Image Prompt
+     </button>
+
+     <div class="image-meta" style="margin-top:12px">
+      <strong>SEO ALT text:</strong><br>
+      ${escapeHTML(alt)}
+     </div>
+
+     <button
+      type="button"
+      class="secondary copy-button"
+      data-copy-alt="${index}">
+      Copy ALT Text
+     </button>
+    </div>
+   `;
+  }).join("")}
+ `;
+
+ container.dataset.items = JSON.stringify(items);
+}
+
+$("imageSuggestions").addEventListener("click", async e => {
+ const promptButton = e.target.closest("[data-copy-prompt]");
+ const altButton = e.target.closest("[data-copy-alt]");
+
+ if (!promptButton && !altButton) return;
+
+ let items = [];
+
+ try {
+  items = JSON.parse($("imageSuggestions").dataset.items || "[]");
+ } catch (error) {}
+
+ if (promptButton) {
+  const item = items[Number(promptButton.dataset.copyPrompt)];
+  if (!item) return;
+
+  await copyText(item.prompt || "");
+  promptButton.textContent = "Copied";
+  setTimeout(() => promptButton.textContent = "Copy Image Prompt", 1500);
+ }
+
+ if (altButton) {
+  const item = items[Number(altButton.dataset.copyAlt)];
+  if (!item) return;
+
+  await copyText(item.alt || item.alt_text || "");
+  altButton.textContent = "Copied";
+  setTimeout(() => altButton.textContent = "Copy ALT Text", 1500);
+ }
+});
+
+async function copyText(value) {
+ try {
+  if (navigator.clipboard && window.isSecureContext) {
+   await navigator.clipboard.writeText(String(value || ""));
+  } else {
+   const area = document.createElement("textarea");
+   area.value = String(value || "");
+   area.style.position = "fixed";
+   area.style.opacity = "0";
+   document.body.appendChild(area);
+   area.select();
+   document.execCommand("copy");
+   area.remove();
+  }
+ } catch (error) {
+  alert("Could not copy text. Please select and copy it manually.");
+ }
+}
 
 /* GENERATE ARTICLE */
 async function generateArticleNow() {
  if (generationInProgress) return;
 
  const blogId = $("draftBlog").value;
+
  if (!blogId) {
   showMessage("generateMessage", "Please select a blog first.");
   return;
  }
 
  const blog = blogs.find(b => String(b.id) === String(blogId));
+
  if (!blog) {
   showMessage("generateMessage", "Selected blog was not found.");
   return;
@@ -908,23 +1198,35 @@ async function generateArticleNow() {
  const keyword = $("draftKeyword").value.trim();
 
  if (!title && !keyword) {
-  showMessage("generateMessage", "Please select a saved topic or enter a title.");
+  showMessage(
+   "generateMessage",
+   "Please select a saved topic or enter a title."
+  );
   return;
  }
 
  const selectedId = $("draftResearchTopic").value;
+
  const selectedTopic = draftResearchTopics.find((item,index) =>
   String(item.id ?? index) === String(selectedId)
  );
 
  const prefs = readPreferences();
+ const poetryMode = isUrduPoetryBlog(blog);
  const button = $("generateArticleBtn");
 
  generationInProgress = true;
  button.disabled = true;
  button.textContent = "Generating article...";
- $("imageSuggestions").textContent = "Waiting for AI-generated image suggestions...";
- showMessage("generateMessage", "AI is generating your article and Meta Description. Please wait...", "success");
+
+ $("imageSuggestions").textContent =
+  "Waiting for AI-generated image suggestions...";
+
+ const startMessage = poetryMode
+  ? "Poetry-aware generation started: English article, Urdu poetry and meaning-matched image prompts."
+  : "AI is generating your article and Meta Description. Please wait.";
+
+ showMessage("generateMessage", startMessage, "success");
 
  try {
   const result = await api("/api/drafts/generate", {
@@ -935,15 +1237,35 @@ async function generateArticleNow() {
     title,
     keyword,
     category:$("draftCategory").value.trim(),
+
+    // Urdu Shayri Here sends English as the article language.
     language:getGenerationLanguage(blog),
+
     tone:prefs.writingStyle,
     word_count:getTargetWordCount(),
+
     research_details:selectedTopic
-     ? JSON.stringify(parseDetails(selectedTopic.details))
+     ? JSON.stringify({
+        ...parseDetails(selectedTopic.details),
+        selected_topic:selectedTopic.keyword || "",
+        selected_category:selectedTopic.category || "",
+        content_profile:poetryMode
+         ? "urdu_poetry_english_article"
+         : "standard"
+       })
      : "",
+
     link_strategy:prefs.linkStrategy,
     image_preference:prefs.images,
-    quality_settings:getQualitySettings()
+    quality_settings:getQualitySettings(),
+
+    // Worker also detects the poetry blog automatically.
+    content_profile:poetryMode
+     ? "urdu_poetry_english_article"
+     : "standard",
+
+    poetry_mode:poetryMode,
+    poetry_image_matching:poetryMode
    }
   });
 
@@ -955,22 +1277,29 @@ async function generateArticleNow() {
 
   $("draftTitle").value = generated.title || title;
   $("draftKeyword").value = generated.keyword || keyword;
-  $("draftCategory").value = generated.category || $("draftCategory").value;
+  $("draftCategory").value =
+   generated.category || $("draftCategory").value;
+
   $("draftDescription").value = generated.description || "";
   $("draftContent").value = generated.content || "";
 
   updateDraftLanguageDirection();
   updateWordCount();
-  renderImageSuggestions(generated.image_suggestions || []);
 
-  showMessage(
-   "generateMessage",
-   "Article and Meta Description generated successfully. Review and edit before saving.",
-   "success"
+  renderImageSuggestions(
+   generated.image_suggestions || result.image_suggestions || []
   );
+
+  const successMessage = poetryMode
+   ? "Poetry-aware article generated. Check the English explanations, Urdu poetry blocks and image meanings before saving."
+   : "Article and Meta Description generated successfully. Review and edit before saving.";
+
+  showMessage("generateMessage", successMessage, "success");
+
  } catch (error) {
   showMessage("generateMessage", "Generation failed: " + error.message);
   $("imageSuggestions").textContent = "Image suggestions unavailable.";
+
  } finally {
   generationInProgress = false;
   button.disabled = false;
@@ -1007,35 +1336,18 @@ $("draftResearchTopic").addEventListener("change", async () => {
  await generateArticleNow();
 });
 
-/* IMAGE SUGGESTIONS */
-function renderImageSuggestions(items) {
- const container = $("imageSuggestions");
-
- if (!Array.isArray(items) || !items.length) {
-  container.textContent = "No image suggestions were returned.";
-  return;
- }
-
- container.innerHTML = `
-  <strong>${items.length} Image Suggestions</strong>
-  <p class="muted">These are image prompts and alt text. Images are not automatically downloaded.</p>
-  ${items.map((item,index) => `
-   <div class="item">
-    <strong>Image ${index+1}: ${escapeHTML(item.placement || "Suggested placement")}</strong>
-    <p>${escapeHTML(item.prompt || "")}</p>
-    <div class="muted">Alt text: ${escapeHTML(item.alt || "")}</div>
-   </div>
-  `).join("")}
- `;
-}
-
 /* CLEAR ARTICLE */
 $("clearArticleBtn").addEventListener("click", () => {
  if (!confirm("Clear the current article and Meta Description?")) return;
 
  $("draftDescription").value = "";
  $("draftContent").value = "";
- $("imageSuggestions").textContent = "Image suggestions will appear after article generation.";
+
+ $("imageSuggestions").innerHTML =
+  "Image suggestions will appear after article generation.";
+
+ $("imageSuggestions").dataset.items = "[]";
+
  updateWordCount();
  hideMessage("generateMessage");
 });
@@ -1066,9 +1378,16 @@ async function loadDashboard() {
 
   renderResearch();
   updateResearchNiche();
+  updateDraftLanguageDirection();
 
   $("connectionStatus").textContent = "Connected";
-  showMessage("dashboardMessage", "Dashboard loaded. Publishing remains disabled.", "success");
+
+  showMessage(
+   "dashboardMessage",
+   "Dashboard loaded. Publishing remains disabled.",
+   "success"
+  );
+
  } catch (error) {
   $("connectionStatus").textContent = "API Error";
   showMessage("dashboardMessage", error.message);
@@ -1087,6 +1406,7 @@ $("loginForm").addEventListener("submit", async e => {
  hideMessage("loginMessage");
 
  const token = $("adminToken").value.trim();
+
  if (!token) {
   showMessage("loginMessage", "Enter your admin token.");
   return;
@@ -1098,12 +1418,16 @@ $("loginForm").addEventListener("submit", async e => {
 
  try {
   localStorage.setItem(SESSION_KEY, token);
+
   await api("/api/blogs");
+
   $("adminToken").value = "";
   await openApp();
+
  } catch (error) {
   localStorage.removeItem(SESSION_KEY);
   showMessage("loginMessage", error.message);
+
  } finally {
   button.disabled = false;
   button.textContent = "Login";
@@ -1113,8 +1437,14 @@ $("loginForm").addEventListener("submit", async e => {
 /* NAVIGATION */
 document.querySelectorAll("nav button").forEach(button => {
  button.addEventListener("click", () => {
-  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
-  document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll("nav button").forEach(b =>
+   b.classList.remove("active")
+  );
+
+  document.querySelectorAll(".page").forEach(p =>
+   p.classList.remove("active")
+  );
+
   button.classList.add("active");
   $(button.dataset.page).classList.add("active");
  });
@@ -1123,10 +1453,12 @@ document.querySelectorAll("nav button").forEach(button => {
 /* LOGOUT */
 $("logoutBtn").addEventListener("click", () => {
  localStorage.removeItem(SESSION_KEY);
+
  $("app").style.display = "none";
  $("loginScreen").style.display = "flex";
  $("adminToken").value = "";
  $("connectionStatus").textContent = "Disconnected";
+
  hideMessage("loginMessage");
 });
 
@@ -1147,12 +1479,21 @@ $("blogForm").addEventListener("submit", async e => {
 
   await api("/api/blogs", {
    method:"POST",
-   body:{name:$("blogName").value.trim(),url}
+   body:{
+    name:$("blogName").value.trim(),
+    url
+   }
   });
 
   $("blogForm").reset();
   await loadDashboard();
-  showMessage("dashboardMessage", "Blog saved successfully.", "success");
+
+  showMessage(
+   "dashboardMessage",
+   "Blog saved successfully.",
+   "success"
+  );
+
  } catch (error) {
   showMessage("dashboardMessage", error.message);
  }
@@ -1163,12 +1504,17 @@ $("researchForm").addEventListener("submit", async e => {
  e.preventDefault();
 
  const blog = selectedResearchBlog();
+
  if (!blog) {
-  showMessage("fetchResearchMessage", "Select a connected website before saving a research topic.");
+  showMessage(
+   "fetchResearchMessage",
+   "Select a connected website before saving a research topic."
+  );
   return;
  }
 
  const keyword = $("researchKeyword").value.trim();
+
  if (!keyword) {
   showMessage("fetchResearchMessage", "Enter a research topic.");
   return;
@@ -1183,13 +1529,22 @@ $("researchForm").addEventListener("submit", async e => {
     keyword,
     category:$("researchCategory").value.trim() || info.categories[0],
     blog_id:Number(blog.id),
-    details:{niche:info.niche,source:"Manual entry"}
+    details:{
+     niche:info.niche,
+     source:"Manual entry"
+    }
    }
   });
 
   $("researchForm").reset();
   await loadResearchForBlog();
-  showMessage("fetchResearchMessage", "Research topic saved for " + blog.name + ".", "success");
+
+  showMessage(
+   "fetchResearchMessage",
+   "Research topic saved for " + blog.name + ".",
+   "success"
+  );
+
  } catch (error) {
   showMessage("fetchResearchMessage", error.message);
  }
@@ -1221,25 +1576,41 @@ $("draftForm").addEventListener("submit", async e => {
    body.blog_id = Number($("draftBlog").value);
   }
 
-  await api("/api/drafts", {method:"POST",body});
+  await api("/api/drafts", {
+   method:"POST",
+   body
+  });
 
   $("draftForm").reset();
   draftResearchTopics = [];
 
-  $("draftResearchTopic").innerHTML = '<option value="">Select a blog first</option>';
+  $("draftResearchTopic").innerHTML =
+   '<option value="">Select a blog first</option>';
+
   $("draftResearchTopic").disabled = true;
 
-  $("imageSuggestions").textContent = "Image suggestions will appear after article generation.";
+  $("imageSuggestions").innerHTML =
+   "Image suggestions will appear after article generation.";
+
+  $("imageSuggestions").dataset.items = "[]";
+
   updateWordCount();
+  updateDraftLanguageDirection();
   hideMessage("generateMessage");
 
   await loadDashboard();
 
-  showMessage("dashboardMessage", "Draft saved successfully. It has NOT been published.", "success");
+  showMessage(
+   "dashboardMessage",
+   "Draft saved successfully. It has NOT been published.",
+   "success"
+  );
+
   document.querySelector('[data-page="drafts"]').click();
 
  } catch (error) {
   showMessage("generateMessage", error.message);
+
  } finally {
   button.disabled = false;
   button.textContent = "Save Draft";
@@ -1251,12 +1622,14 @@ $("draftForm").addEventListener("submit", async e => {
  loadPreferences();
  loadQualitySettings();
  updateWordCount();
+ $("apiAddress").textContent = API;
 
  if (!localStorage.getItem(SESSION_KEY)) return;
 
  try {
   await api("/api/blogs");
   await openApp();
+
  } catch (error) {
   localStorage.removeItem(SESSION_KEY);
   $("app").style.display = "none";
