@@ -121,7 +121,6 @@ a{color:#79aaff;overflow-wrap:anywhere}
  <div id="dashboardMessage" class="status hidden"></div>
 </section>
 
-
 <section class="page" id="research">
  <h2>Topic Research</h2>
  <p class="muted">Niche-based topic discovery for your three Blogger websites.</p>
@@ -316,7 +315,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
 </div>
 </div>
 
-
+<script>
 "use strict";
 
 const API="https://auto-post-draft-manager.solangikhalil92.workers.dev";
@@ -367,7 +366,7 @@ function getArray(data,key){
 }
 
 async function api(path,options={}){
- const token=sessionStorage.getItem(SESSION_KEY);
+ const token=localStorage.getItem(SESSION_KEY);
  const headers={"Content-Type":"application/json"};
  if(token)headers.Authorization="Bearer "+token;
 
@@ -870,7 +869,7 @@ $("loginForm").addEventListener("submit",async e=>{
  button.textContent="Checking...";
 
  try{
-  sessionStorage.setItem(SESSION_KEY,token);
+  localStorage.setItem(SESSION_KEY,token);
 
   await api("/api/blogs");
 
@@ -878,7 +877,7 @@ $("loginForm").addEventListener("submit",async e=>{
   await openApp();
 
  }catch(error){
-  sessionStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY);
   showMessage("loginMessage",error.message);
 
  }finally{
@@ -907,7 +906,7 @@ document.querySelectorAll("nav button").forEach(button=>{
 /* LOGOUT */
 
 $("logoutBtn").addEventListener("click",()=>{
- sessionStorage.removeItem(SESSION_KEY);
+ localStorage.removeItem(SESSION_KEY);
 
  $("app").style.display="none";
  $("loginScreen").style.display="flex";
@@ -1056,14 +1055,14 @@ $("draftForm").addEventListener("submit",async e=>{
  loadPreferences();
  loadQualitySettings();
 
- if(!sessionStorage.getItem(SESSION_KEY))return;
+ if(!localStorage.getItem(SESSION_KEY))return;
 
  try{
   await api("/api/blogs");
   await openApp();
 
  }catch(error){
-  sessionStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY);
   $("app").style.display="none";
   $("loginScreen").style.display="flex";
  }
