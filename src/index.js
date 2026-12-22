@@ -416,7 +416,7 @@ async function generateArticle(env, blog, data) {
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
     "Target about " + Math.max(700,Math.min(2200,Number(data.word_count)||1100)) + " useful words.",
     poetry ? "URDU POETRY PROFILE: prose, headings, meta description, FAQs and alt text must be English. Poetry lines must be authentic Urdu script inside <blockquote dir=\"rtl\" lang=\"ur\">. Explain meaning and emotion in English outside poetry blocks. Never use Roman Urdu." : "",
-    "Create exactly 3 or 4 image suggestions, each with placement, section_topic, poetry_reference, poetry_meaning, emotion, prompt, alt, visual_type. Every visual must depict the exact primary topic and match a specific relevant H2. When images are generated and hosted, insert actual hosted image URLs as figure/img/figcaption HTML immediately below their matching H2 inside the FULL content field. Never leave hosted image URLs only in a separate suggestions object; Blogger draft content must contain inline images. If actual images cannot be generated, return honest prompts-only status; never fake image URLs or claim prompt text is an embedded image.",
+    "Create exactly 3 or 4 image suggestions, each with placement, section_topic, poetry_reference, poetry_meaning, emotion, prompt, alt, visual_type. Alt must be a concise descriptive accessibility text (roughly 8-18 words) describing the actual visual and its exact-topic relevance; never use empty alt or keyword stuffing. section_topic should copy a clear phrase from a real H2 heading. Every visual must depict the exact primary topic and match a specific relevant H2. When images are generated and hosted, insert actual hosted image URLs as figure/img/figcaption HTML immediately below their matching H2 inside the FULL content field. Never leave hosted image URLs only in a separate suggestions object; Blogger draft content must contain inline images. If actual images cannot be generated, return honest prompts-only status; never fake image URLs or claim prompt text is an embedded image.",
     "Use meta description under 160 characters. No scripts, style tags, fake links, or schema scripts."
   ].join("\n");
   const article = aiJSON(await askAI(env, "You are an expert people-first editor and semantic SEO specialist. Output valid JSON only.", prompt, 8500));
@@ -673,17 +673,30 @@ export default {
           generated.image_generation_status = generatedAssets.status;
           generated.image_generation_message = generatedAssets.message;
           for (const asset of generatedAssets.images.filter(x=>x.success).reverse()) {
-            const safeAlt = String(asset.alt || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
-            const figure = '<figure><img src="' + asset.url + '" alt="' + safeAlt + '" loading="lazy" style="max-width:100%;height:auto"><figcaption>' + safeAlt + '</figcaption></figure>';
-            const section = String(asset.section_topic || "").trim().toLowerCase();
-            const lower = generated.content.toLowerCase();
-            const sectionAt = section ? lower.indexOf(section) : -1;
-            const headingEnd = sectionAt >= 0 ? generated.content.indexOf("</h", sectionAt) : -1;
-            if (headingEnd >= 0) {
-              const tagEnd = generated.content.indexOf(">", headingEnd);
-              generated.content = generated.content.slice(0,tagEnd + 1) + figure + generated.content.slice(tagEnd + 1);
+            const safeAlt = String(asset.alt || asset.section_topic || "Editorial image related to " + generated.keyword).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+            const safeUrl = String(asset.url || "").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+            const safeCaption = safeAlt;
+            const figure = '<figure class="article-image"><img src="' + safeUrl + '" alt="' + safeAlt + '" loading="lazy" width="1200" height="675" style="display:block;width:100%;max-width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>' + safeCaption + '</figcaption></figure>';
+            const sectionWords = String(asset.section_topic || asset.placement || "").trim().toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3);
+            let insertAt = -1;
+            const headingMatches = [...generated.content.matchAll(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi)];
+            for (const match of headingMatches) {
+              const headingText = match[1].replace(/<[^>]+>/g,"").toLowerCase();
+              if (sectionWords.length && sectionWords.some(word=>headingText.includes(word))) {
+                insertAt = match.index + match[0].length;
+                break;
+              }
+            }
+            if (insertAt >= 0) {
+              generated.content = generated.content.slice(0,insertAt) + figure + generated.content.slice(insertAt);
             } else {
-              generated.content = generated.content.replace(/<\/p>/i,"</p>" + figure);
+              const firstHeading = generated.content.match(/<h2\\b[^>]*>[\\s\\S]*?<\\/h2>/i);
+              if (firstHeading) {
+                const pos = firstHeading.index + firstHeading[0].length;
+                generated.content = generated.content.slice(0,pos) + figure + generated.content.slice(pos);
+              } else {
+                generated.content = generated.content.replace(/<\\/p>/i,"</p>" + figure);
+              }
             }
           }
         } else {
