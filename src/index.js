@@ -698,7 +698,7 @@ export default {
             const sectionWords = String(asset.section_topic || asset.placement || "").trim().toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3);
             let insertAt = -1;
             const headingMatches = [...generated.content.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)];
-            const headingMatches = [...generated.content.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)];
+            for (const match of headingMatches) {
               const headingText = match[1].replace(/<[^>]+>/g,"").toLowerCase();
               if (sectionWords.length && sectionWords.some(word=>headingText.includes(word))) {
                 insertAt = match.index + match[0].length;
