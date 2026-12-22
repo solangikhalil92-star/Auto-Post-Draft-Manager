@@ -316,7 +316,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
 </div>
 </div>
 
-<script>
+
 "use strict";
 
 const API="https://auto-post-draft-manager.solangikhalil92.workers.dev";
@@ -325,7 +325,7 @@ const PREF_KEY="apdm_content_settings";
 const QUALITY_KEY="apdm_quality_settings";
 const $=id=>document.getElementById(id);
 
-let blogs=[],drafts=[],research=[];
+let blogs=[],drafts=[],research=[],fetchedTopics=[];
 
 const DEFAULT_PREFS={
  articleLength:"1000-1200",
@@ -380,14 +380,19 @@ async function api(path,options={}){
 
  const raw=await response.text();
  let data={};
- try{data=raw?JSON.parse(raw):{};}
- catch(error){throw new Error("Invalid response from Cloudflare Worker.");}
+
+ try{
+  data=raw?JSON.parse(raw):{};
+ }catch(error){
+  throw new Error("Invalid response from Cloudflare Worker.");
+ }
 
  if(!response.ok){
-  if(response.status===401)throw new Error("Unauthorized. Please check your ADMIN_TOKEN.");
+  if(response.status===401)throw new Error("Unauthorized. Please login again.");
   if(response.status===404)throw new Error("API route not available: "+path);
   throw new Error(data.error||data.message||"Request failed: "+response.status);
  }
+
  return data;
 }
 
@@ -399,11 +404,20 @@ function safeBlogURL(value){
  return "#";
 }
 
-/* Preferences */
+function parseDetails(value){
+ if(!value)return {};
+ if(typeof value==="object")return value;
+ try{return JSON.parse(value);}catch(error){return {};}
+}
+
+/* CONTENT PREFERENCES */
+
 function readPreferences(){
  try{
   return {...DEFAULT_PREFS,...JSON.parse(localStorage.getItem(PREF_KEY)||"{}")};
- }catch(error){return {...DEFAULT_PREFS};}
+ }catch(error){
+  return {...DEFAULT_PREFS};
+ }
 }
 
 function savePreferences(){
@@ -414,6 +428,7 @@ function savePreferences(){
   linkStrategy:$("settingLinks").value,
   images:$("settingImages").value
  };
+
  localStorage.setItem(PREF_KEY,JSON.stringify(p));
  renderPreferences();
  return p;
@@ -421,16 +436,19 @@ function savePreferences(){
 
 function loadPreferences(){
  const p=readPreferences();
+
  $("settingLength").value=p.articleLength;
  $("settingStyle").value=p.writingStyle;
  $("settingLanguage").value=p.language;
  $("settingLinks").value=p.linkStrategy;
  $("settingImages").value=p.images;
+
  renderPreferences();
 }
 
 function renderPreferences(){
  const p=readPreferences();
+
  $("activePreferences").textContent=
   p.articleLength+" words | "+p.writingStyle+" | "+p.language+
   " | "+p.linkStrategy+" | "+p.images;
@@ -444,7 +462,11 @@ $("contentSettingsForm").addEventListener("submit",e=>{
 
 function loadQualitySettings(){
  let saved={};
- try{saved=JSON.parse(localStorage.getItem(QUALITY_KEY)||"{}");}catch(error){}
+
+ try{
+  saved=JSON.parse(localStorage.getItem(QUALITY_KEY)||"{}");
+ }catch(error){}
+
  QUALITY_IDS.forEach(id=>{
   $(id).checked=saved[id]!==undefined?saved[id]:true;
  });
@@ -452,64 +474,372 @@ function loadQualitySettings(){
 
 $("saveQualitySettings").addEventListener("click",()=>{
  const settings={};
- QUALITY_IDS.forEach(id=>settings[id]=$(id).checked);
+
+ QUALITY_IDS.forEach(id=>{
+  settings[id]=$(id).checked;
+ });
+
  localStorage.setItem(QUALITY_KEY,JSON.stringify(settings));
  showMessage("qualityMessage","Content quality preferences saved.","success");
 });
 
-/* Rendering */
+/* WEBSITE NICHE */
+
+function researchNicheForUI(blog){
+ const name=String(blog?.name||"").toLowerCase();
+ const url=String(blog?.url||"").toLowerCase();
+
+ if(name.includes("newzz4bolly")||url.includes("newzz4bolly")){
+  return {
+   niche:"Bollywood and Entertainment",
+   categories:["Bollywood","Celebrities","Movies","Reviews","Trailers","OTT","Box Office"]
+  };
+ }
+
+ if(name.includes("breaking news")||url.includes("breakingnews-4daily")){
+  return {
+   niche:"General News and Current Affairs",
+   categories:["Breaking News","Pakistan News","World News","Technology","Current Affairs"]
+  };
+ }
+
+ if(name.includes("urdu")||url.includes("urdushayrihere")){
+  return {
+   niche:"Urdu Poetry and Literature",
+   categories:["Urdu Shayari","Mohabbat","Sad Poetry","2 Line Poetry","Urdu Poets"]
+  };
+ }
+
+ return {
+  niche:"General Topics",
+  categories:["General","Technology","News","Education"]
+ };
+}
+
+function selectedResearchBlog(){
+ const id=$("researchBlog").value;
+ return blogs.find(b=>String(b.id)===String(id));
+}
+
+function updateResearchNiche(){
+ const blog=selectedResearchBlog();
+
+ if(!blog){
+  $("researchNiche").textContent="Select a website to view its research niche.";
+  return;
+ }
+
+ const info=researchNicheForUI(blog);
+
+ $("researchNiche").textContent=
+  "Website: "+blog.name+
+  " | Niche: "+info.niche+
+  " | Categories: "+info.categories.join(", ");
+}
+
+/* BLOG RENDERING */
+
 function renderBlogs(){
  $("blogCount").textContent=blogs.length;
+
  $("blogList").innerHTML=blogs.length?blogs.map(b=>`
   <div class="item">
    <strong>${escapeHTML(b.name)}</strong>
    <a href="${escapeHTML(safeBlogURL(b.url))}" target="_blank" rel="noopener noreferrer">${escapeHTML(b.url)}</a>
-  </div>`).join(""):"<p class='muted'>No blogs added yet.</p>";
+  </div>
+ `).join(""):"<p class='muted'>No blogs added yet.</p>";
 
- $("draftBlog").innerHTML='<option value="">Select a blog (optional)</option>'+
- blogs.map(b=>`<option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>`).join("");
+ const draftSelect=$("draftBlog");
+ const oldDraft=draftSelect.value;
+
+ draftSelect.innerHTML=
+  '<option value="">Select a blog (optional)</option>'+
+  blogs.map(b=>`
+   <option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>
+  `).join("");
+
+ if(blogs.some(b=>String(b.id)===oldDraft)){
+  draftSelect.value=oldDraft;
+ }
+
+ const researchSelect=$("researchBlog");
+ const oldResearch=researchSelect.value;
+
+ researchSelect.innerHTML=
+  '<option value="">Select a website</option>'+
+  blogs.map(b=>`
+   <option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>
+  `).join("");
+
+ if(blogs.some(b=>String(b.id)===oldResearch)){
+  researchSelect.value=oldResearch;
+ }
 }
 
 function renderDrafts(){
  $("draftCount").textContent=drafts.length;
+
  $("draftList").innerHTML=drafts.length?drafts.map(d=>`
   <div class="item">
    <strong>${escapeHTML(d.title||"Untitled draft")}</strong>
-   <div class="muted">${escapeHTML(d.keyword||"No keyword")} · ${escapeHTML(d.category||"Uncategorized")}</div>
+   <div class="muted">
+    ${escapeHTML(d.keyword||"No keyword")} ·
+    ${escapeHTML(d.category||"Uncategorized")}
+   </div>
    <p>${escapeHTML(String(d.content||"").slice(0,220))}</p>
    <span class="muted">Status: ${escapeHTML(d.status||"draft")}</span>
-  </div>`).join(""):"<p class='muted'>No saved drafts yet.</p>";
+  </div>
+ `).join(""):"<p class='muted'>No saved drafts yet.</p>";
 
  $("recentDrafts").innerHTML=drafts.length?drafts.slice(0,5).map(d=>`
-  <div class="item"><strong>${escapeHTML(d.title||"Untitled draft")}</strong><span class="muted">Draft</span></div>
+  <div class="item">
+   <strong>${escapeHTML(d.title||"Untitled draft")}</strong>
+   <span class="muted">Draft</span>
+  </div>
  `).join(""):"No drafts available.";
 }
 
 function renderResearch(){
  $("researchCount").textContent=research.length;
- $("researchList").innerHTML=research.length?research.map(r=>`
-  <div class="item">
-   <strong>${escapeHTML(r.keyword||"Untitled topic")}</strong>
-   <span class="muted">${escapeHTML(r.category||"General")}</span>
-  </div>`).join(""):"<p class='muted'>No saved research topics available.</p>";
+
+ $("researchList").innerHTML=research.length?research.map(r=>{
+  const details=parseDetails(r.details);
+
+  return `
+   <div class="item">
+    <strong>${escapeHTML(r.keyword||"Untitled topic")}</strong>
+    <span class="muted">${escapeHTML(r.category||"General")}</span>
+    ${details.source?`<div class="muted">Source: ${escapeHTML(details.source)}</div>`:""}
+   </div>
+  `;
+ }).join(""):"<p class='muted'>No saved research topics available.</p>";
 }
+
+/* FILTER RESEARCH BY BLOG */
+
+async function loadResearchForBlog(){
+ const blog=selectedResearchBlog();
+
+ if(!blog){
+  research=[];
+  renderResearch();
+  updateResearchNiche();
+  return;
+ }
+
+ updateResearchNiche();
+
+ try{
+  const result=await api(
+   "/api/research?blog_id="+encodeURIComponent(blog.id)
+  );
+
+  research=getArray(result,"research");
+  renderResearch();
+
+ }catch(error){
+  showMessage("fetchResearchMessage",error.message);
+ }
+}
+
+/* FETCH TOPIC IDEAS */
+
+function renderFetchedTopics(){
+ const container=$("researchResults");
+
+ if(!fetchedTopics.length){
+  container.innerHTML="<p class='muted'>No topic ideas returned. Try again later.</p>";
+  return;
+ }
+
+ container.innerHTML=fetchedTopics.map((topic,index)=>{
+  const title=topic.title||topic.keyword||topic.query||"Untitled topic";
+  const source=topic.source||"Research source";
+  const link=safeBlogURL(topic.link||topic.url||"");
+
+  return `
+   <div class="item">
+    <strong>${escapeHTML(title)}</strong>
+    <div class="muted">Source: ${escapeHTML(source)}</div>
+    ${link!=="#"?`
+     <p>
+      <a href="${escapeHTML(link)}" target="_blank" rel="noopener noreferrer">
+       View source
+      </a>
+     </p>
+    `:""}
+    <button type="button" class="green" data-save-topic="${index}">
+     Save Topic
+    </button>
+   </div>
+  `;
+ }).join("");
+}
+
+$("fetchResearchBtn").addEventListener("click",async()=>{
+ const blog=selectedResearchBlog();
+
+ if(!blog){
+  showMessage("fetchResearchMessage","Please select a connected website first.");
+  return;
+ }
+
+ const button=$("fetchResearchBtn");
+
+ button.disabled=true;
+ button.textContent="Fetching topics...";
+ hideMessage("fetchResearchMessage");
+
+ $("researchResults").textContent="Fetching topics from available sources...";
+
+ try{
+  const result=await api("/api/research/fetch",{
+   method:"POST",
+   body:{blog_id:Number(blog.id)}
+  });
+
+  fetchedTopics=getArray(result,"topics");
+  renderFetchedTopics();
+
+  const errors=getArray(result,"errors");
+
+  let message=fetchedTopics.length+
+   " topic ideas fetched for "+blog.name+".";
+
+  if(errors.length){
+   message+=" Some sources were unavailable.";
+  }
+
+  showMessage("fetchResearchMessage",message,"success");
+
+ }catch(error){
+  fetchedTopics=[];
+  $("researchResults").textContent="Could not fetch topics.";
+  showMessage("fetchResearchMessage",error.message);
+ }finally{
+  button.disabled=false;
+  button.textContent="Fetch Trending Topics";
+ }
+});
+
+/* SAVE A FETCHED TOPIC */
+
+$("researchResults").addEventListener("click",async e=>{
+ const button=e.target.closest("[data-save-topic]");
+ if(!button)return;
+
+ const blog=selectedResearchBlog();
+
+ if(!blog){
+  showMessage("fetchResearchMessage","Select a website first.");
+  return;
+ }
+
+ const index=Number(button.dataset.saveTopic);
+ const topic=fetchedTopics[index];
+
+ if(!topic)return;
+
+ const keyword=String(
+  topic.title||topic.keyword||topic.query||""
+ ).trim();
+
+ if(!keyword){
+  showMessage("fetchResearchMessage","Topic title is missing.");
+  return;
+ }
+
+ const info=researchNicheForUI(blog);
+
+ button.disabled=true;
+ button.textContent="Saving...";
+
+ const rawLink=topic.link||topic.url||"";
+ const safeLink=safeBlogURL(rawLink);
+
+ try{
+  await api("/api/research",{
+   method:"POST",
+   body:{
+    keyword,
+    category:topic.category||info.categories[0],
+    blog_id:Number(blog.id),
+    details:{
+     source:topic.source||"Topic discovery",
+     link:safeLink!=="#"?safeLink:"",
+     niche:info.niche
+    }
+   }
+  });
+
+  await loadResearchForBlog();
+
+  button.textContent="Saved";
+  showMessage(
+   "fetchResearchMessage",
+   "Topic saved for "+blog.name+".",
+   "success"
+  );
+
+ }catch(error){
+  button.disabled=false;
+  button.textContent="Save Topic";
+  showMessage("fetchResearchMessage",error.message);
+ }
+});
+
+/* SELECT WEBSITE */
+
+$("researchBlog").addEventListener("change",()=>{
+ fetchedTopics=[];
+ $("researchResults").textContent=
+  "Select a website and click Fetch Trending Topics.";
+
+ hideMessage("fetchResearchMessage");
+ loadResearchForBlog();
+});
+
+/* DASHBOARD LOAD */
 
 async function loadDashboard(){
  $("connectionStatus").textContent="Loading...";
- showMessage("dashboardMessage","Loading dashboard data...","success");
+
+ showMessage(
+  "dashboardMessage",
+  "Loading dashboard data...",
+  "success"
+ );
+
  try{
-  const results=await Promise.all([api("/api/blogs"),api("/api/drafts")]);
+  const results=await Promise.all([
+   api("/api/blogs"),
+   api("/api/drafts")
+  ]);
+
   blogs=getArray(results[0],"blogs");
   drafts=getArray(results[1],"drafts");
+
   renderBlogs();
   renderDrafts();
+
   try{
    const result=await api("/api/research");
    research=getArray(result,"research");
-  }catch(error){research=[];}
+  }catch(error){
+   research=[];
+  }
+
   renderResearch();
+  updateResearchNiche();
+
   $("connectionStatus").textContent="Connected";
-  showMessage("dashboardMessage","Dashboard loaded. Publishing remains disabled.","success");
+
+  showMessage(
+   "dashboardMessage",
+   "Dashboard loaded. Publishing remains disabled.",
+   "success"
+  );
+
  }catch(error){
   $("connectionStatus").textContent="API Error";
   showMessage("dashboardMessage",error.message);
@@ -522,81 +852,168 @@ async function openApp(){
  await loadDashboard();
 }
 
+/* LOGIN */
+
 $("loginForm").addEventListener("submit",async e=>{
  e.preventDefault();
  hideMessage("loginMessage");
+
  const token=$("adminToken").value.trim();
- if(!token){showMessage("loginMessage","Enter your ADMIN_TOKEN.");return;}
+
+ if(!token){
+  showMessage("loginMessage","Enter your admin token.");
+  return;
+ }
+
  const button=$("loginButton");
  button.disabled=true;
  button.textContent="Checking...";
+
  try{
   sessionStorage.setItem(SESSION_KEY,token);
+
   await api("/api/blogs");
+
   $("adminToken").value="";
   await openApp();
+
  }catch(error){
   sessionStorage.removeItem(SESSION_KEY);
   showMessage("loginMessage",error.message);
+
  }finally{
   button.disabled=false;
   button.textContent="Login";
  }
 });
 
+/* NAVIGATION */
+
 document.querySelectorAll("nav button").forEach(button=>{
  button.addEventListener("click",()=>{
-  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
-  document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
+  document.querySelectorAll("nav button").forEach(b=>{
+   b.classList.remove("active");
+  });
+
+  document.querySelectorAll(".page").forEach(p=>{
+   p.classList.remove("active");
+  });
+
   button.classList.add("active");
   $(button.dataset.page).classList.add("active");
  });
 });
 
+/* LOGOUT */
+
 $("logoutBtn").addEventListener("click",()=>{
  sessionStorage.removeItem(SESSION_KEY);
+
  $("app").style.display="none";
  $("loginScreen").style.display="flex";
  $("adminToken").value="";
  $("connectionStatus").textContent="Disconnected";
+
  hideMessage("loginMessage");
 });
 
 $("refreshBtn").addEventListener("click",loadDashboard);
 $("apiAddress").textContent=API;
 
+/* ADD BLOG */
+
 $("blogForm").addEventListener("submit",async e=>{
  e.preventDefault();
+
  try{
   const url=$("blogUrl").value.trim();
   const parsed=new URL(url);
-  if(!["https:","http:"].includes(parsed.protocol))throw new Error("Invalid blog URL.");
-  await api("/api/blogs",{method:"POST",body:{name:$("blogName").value.trim(),url}});
+
+  if(!["https:","http:"].includes(parsed.protocol)){
+   throw new Error("Invalid blog URL.");
+  }
+
+  await api("/api/blogs",{
+   method:"POST",
+   body:{
+    name:$("blogName").value.trim(),
+    url
+   }
+  });
+
   $("blogForm").reset();
+
   await loadDashboard();
-  showMessage("dashboardMessage","Blog saved successfully.","success");
- }catch(error){showMessage("dashboardMessage",error.message);}
+
+  showMessage(
+   "dashboardMessage",
+   "Blog saved successfully.",
+   "success"
+  );
+
+ }catch(error){
+  showMessage("dashboardMessage",error.message);
+ }
 });
+
+/* MANUAL RESEARCH */
 
 $("researchForm").addEventListener("submit",async e=>{
  e.preventDefault();
+
+ const blog=selectedResearchBlog();
+
+ if(!blog){
+  showMessage(
+   "fetchResearchMessage",
+   "Select a connected website before saving a research topic."
+  );
+  return;
+ }
+
+ const keyword=$("researchKeyword").value.trim();
+
+ if(!keyword){
+  showMessage("fetchResearchMessage","Enter a research topic.");
+  return;
+ }
+
+ const info=researchNicheForUI(blog);
+
  try{
-  await api("/api/research",{method:"POST",body:{
-   keyword:$("researchKeyword").value.trim(),
-   category:$("researchCategory").value.trim()
-  }});
+  await api("/api/research",{
+   method:"POST",
+   body:{
+    keyword,
+    category:$("researchCategory").value.trim()||info.categories[0],
+    blog_id:Number(blog.id),
+    details:{
+     niche:info.niche,
+     source:"Manual entry"
+    }
+   }
+  });
+
   $("researchForm").reset();
-  try{
-   const result=await api("/api/research");
-   research=getArray(result,"research");
-   renderResearch();
-  }catch(error){}
-  showMessage("dashboardMessage","Research topic saved.","success");
- }catch(error){showMessage("dashboardMessage",error.message);}
+
+  await loadResearchForBlog();
+
+  showMessage(
+   "fetchResearchMessage",
+   "Research topic saved for "+blog.name+".",
+   "success"
+  );
+
+ }catch(error){
+  showMessage("fetchResearchMessage",error.message);
+ }
 });
+
+/* SAVE DRAFT */
 
 $("draftForm").addEventListener("submit",async e=>{
  e.preventDefault();
+
  try{
   const body={
    title:$("draftTitle").value.trim(),
@@ -606,22 +1023,45 @@ $("draftForm").addEventListener("submit",async e=>{
    content:$("draftContent").value.trim(),
    status:"draft"
   };
-  if($("draftBlog").value)body.blog_id=$("draftBlog").value;
-  await api("/api/drafts",{method:"POST",body});
+
+  if($("draftBlog").value){
+   body.blog_id=$("draftBlog").value;
+  }
+
+  await api("/api/drafts",{
+   method:"POST",
+   body
+  });
+
   $("draftForm").reset();
+
   await loadDashboard();
-  showMessage("dashboardMessage","Draft saved. It has NOT been published.","success");
+
+  showMessage(
+   "dashboardMessage",
+   "Draft saved. It has NOT been published.",
+   "success"
+  );
+
   document.querySelector('[data-page="drafts"]').click();
- }catch(error){showMessage("dashboardMessage",error.message);}
+
+ }catch(error){
+  showMessage("dashboardMessage",error.message);
+ }
 });
+
+/* INITIALIZATION */
 
 (async function init(){
  loadPreferences();
  loadQualitySettings();
+
  if(!sessionStorage.getItem(SESSION_KEY))return;
+
  try{
   await api("/api/blogs");
   await openApp();
+
  }catch(error){
   sessionStorage.removeItem(SESSION_KEY);
   $("app").style.display="none";
