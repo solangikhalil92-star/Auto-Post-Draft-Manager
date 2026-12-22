@@ -405,6 +405,7 @@ async function generateArticle(env, blog, data) {
   const prompt = [
     "Write an original, genuinely useful article in " + (poetry ? "English" : clean(data.language || "English",40)) + ".",
     "Return ONLY valid JSON with title, keyword, category, description, content, image_suggestions.",
+    "TOPIC LOCK: Stay strictly on the supplied topic and its search intent. Do not switch to a different subject or produce a generic article. The article title must clearly describe the exact topic; use the topic phrase naturally in the H1 and opening. Generate relevant H2/H3 headings that directly cover the topic, not generic headings.",
     "Content must be semantic HTML with one H1, logical H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 relevant FAQs with direct answers.",
     "Answer the actual search question. Cover related topics, entities, secondary concepts and user questions naturally. Avoid filler, repetition, keyword stuffing and copied wording.",
     "LINK RULE: " + clean(data.link_strategy || "Both internal and external", 80) + ". Follow this choice strictly.",
@@ -415,7 +416,7 @@ async function generateArticle(env, blog, data) {
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
     "Target about " + Math.max(700,Math.min(2200,Number(data.word_count)||1100)) + " useful words.",
     poetry ? "URDU POETRY PROFILE: prose, headings, meta description, FAQs and alt text must be English. Poetry lines must be authentic Urdu script inside <blockquote dir=\"rtl\" lang=\"ur\">. Explain meaning and emotion in English outside poetry blocks. Never use Roman Urdu." : "",
-    "Create exactly 3 or 4 image suggestions, each with placement, section_topic, poetry_reference, poetry_meaning, emotion, prompt, alt, visual_type. Prompts must match the specific section, not generic stock images.",
+    "Create exactly 3 or 4 image suggestions, each with placement, section_topic, poetry_reference, poetry_meaning, emotion, prompt, alt, visual_type. Prompts must match a specific article H2 section and include a short section_topic matching that heading. When images are generated and hosted, insert actual hosted image URLs as figure/img/figcaption HTML immediately below their matching H2 in content. Never leave hosted image URLs only in a separate suggestions object; Blogger draft content must contain inline images.",
     "Use meta description under 160 characters. No scripts, style tags, fake links, or schema scripts."
   ].join("\n");
   const article = aiJSON(await askAI(env, "You are an expert people-first editor and semantic SEO specialist. Output valid JSON only.", prompt, 8500));
