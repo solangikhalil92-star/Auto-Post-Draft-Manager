@@ -2,6 +2,17 @@
 
 The app always keeps publishing disabled. The Blogger integration creates **unpublished drafts only**.
 
+## 0. Automatic Worker deployment from GitHub
+
+A GitHub Actions workflow now deploys the Worker when `src/`, `wrangler.toml`, or the Worker package configuration changes.
+
+In GitHub, open this repository → Settings → Secrets and variables → Actions → New repository secret. Add:
+
+- `CLOUDFLARE_API_TOKEN` — a Cloudflare API token with permission to deploy Workers.
+- `CLOUDFLARE_ACCOUNT_ID` — your Cloudflare account ID.
+
+After both secrets are added, open Actions and check the **Deploy Auto Post Draft Manager Worker** workflow. A successful run means the latest Worker code is deployed. The GitHub Pages dashboard is served separately from the repository's Pages settings.
+
 ## 1. Google Blogger OAuth
 
 1. Open Google Cloud Console and select or create a project.
