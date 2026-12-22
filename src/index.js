@@ -299,7 +299,7 @@ async function generateImageAssets(env, suggestions) {
   const images = await Promise.all(list.map(async (item,index) => {
     try {
       const output = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-        prompt:clean(item.prompt,1800),
+        prompt:clean("Create a polished original digital drawing / editorial illustration (not a stock photo), topic-specific composition, clean professional colors, clear visual storytelling, no text, no logos, no watermark. Subject: " + item.prompt,1800),
         steps:4
       });
       let bytes;
