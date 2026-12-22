@@ -297,22 +297,7 @@ a{color:#79aaff;overflow-wrap:anywhere}
   </form>
  </div>
 
- <div class="card">
-  <h3>SEO Planning Details — Same Generator Workspace</h3>
-  <p class="muted">Supporting research for the article generated in the single pad. The complete publish-ready article remains together in Article Content.</p>
-  <div id="seoBrief" class="muted">SEO research details will appear after generation.</div>
- </div>
- <div class="card">
-  <h3>Article Images — Embedded in the Same Article Pad</h3>
-  <p class="muted">When Cloudflare image credentials are configured, generated images are hosted and their figure/img/alt/caption HTML is inserted directly into Article Content under matching headings. Without image setup, this panel displays prompts only; those are not actual embedded images.</p>
-  <div id="imageSuggestions" class="muted">
-   Image suggestions will appear after article generation.
-  </div>
-  <div class="row" style="margin-top:14px">
-   <button type="button" class="secondary" id="createMotionGifBtn" disabled>Create Motion GIF from Generated Images</button>
-  </div>
-  <div id="motionGifMessage" class="status hidden"></div>
- </div>
+ <div class="hidden" aria-hidden="true"><div id="seoBrief"></div><div id="imageSuggestions"></div><button type="button" id="createMotionGifBtn" disabled></button><div id="motionGifMessage"></div></div>
 
  <div class="card">
   <h3>Active Content Preferences</h3>
