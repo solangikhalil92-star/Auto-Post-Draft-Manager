@@ -291,15 +291,28 @@ async function createBloggerDraft(env, data) {
   return {success:true,published:false,status:"draft",blogger_post_id:result.id,blogger_url:result.url || "",blog_name:blog.name};
 }
 
-async function generateImageAssets(env, suggestions) {
+async function generateImageAssets(env, suggestions, articleContext = {}) {
   if (!env.CF_ACCOUNT_ID || !env.CF_IMAGES_TOKEN) {
     return {status:"not_configured",images:[],message:"Set CF_ACCOUNT_ID and CF_IMAGES_TOKEN to enable generated image files and public hosting."};
   }
   const list = (Array.isArray(suggestions) ? suggestions : []).slice(0,4);
   const images = await Promise.all(list.map(async (item,index) => {
     try {
+      const imageBrief = [
+        "Create one polished original digital drawing / editorial illustration, not a stock photo.",
+        "WEBSITE NICHE: " + clean(articleContext.niche || "Not specified",240) + ".",
+        "EXACT ARTICLE TOPIC: " + clean(articleContext.topic || "Not specified",300) + ".",
+        "ARTICLE TITLE: " + clean(articleContext.title || "",300) + ".",
+        "ARTICLE CATEGORY: " + clean(articleContext.category || "",160) + ".",
+        "THIS IMAGE'S SECTION: " + clean(item.section_topic || item.placement || articleContext.topic || "",300) + ".",
+        "IMAGE ALT DESCRIPTION: " + clean(item.alt || "",240) + ".",
+        "VISUAL TYPE: " + clean(item.visual_type || "editorial illustration",120) + ".",
+        "SECTION-SPECIFIC VISUAL BRIEF: " + clean(item.prompt || "",900) + ".",
+        "The illustration must visibly represent the exact article topic and this section, not merely the broad website niche. Use topic-recognizable subjects, objects, setting and visual details. Do not substitute a generic image, unrelated subject, or generic industry icon. If the topic names a specific real-world subject, depict that subject accurately without inventing identifying details.",
+        "Use a clear composition, professional colors, strong visual storytelling, and a polished editorial illustration style. No text, letters, logos, watermarks, borders, collages, or image grids."
+      ].join("\\n");
       const output = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-        prompt:clean("Create a polished original digital drawing / editorial illustration (not a stock photo), topic-specific composition, clean professional colors, clear visual storytelling, no text, no logos, no watermark. Subject: " + item.prompt,1800),
+        prompt:clean(imageBrief,1800),
         steps:4
       });
       let bytes;
@@ -686,7 +699,12 @@ export default {
         const generated = await generateArticle(env, blog, data);
 
         if (env.CF_ACCOUNT_ID && env.CF_IMAGES_TOKEN) {
-          const generatedAssets = await generateImageAssets(env, generated.image_suggestions);
+          const generatedAssets = await generateImageAssets(env, generated.image_suggestions, {
+            topic:generated.keyword,
+            title:generated.title,
+            category:generated.category,
+            niche:generated.niche || ""
+          });
           generated.generated_images = generatedAssets.images;
           generated.image_generation_status = generatedAssets.status;
           generated.image_generation_message = generatedAssets.message;
