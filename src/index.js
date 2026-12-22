@@ -725,6 +725,32 @@ export default {
         return response(await createBloggerDraft(env,data),201);
       }
 
+
+      if (path === "/api/images/upload-gif" && method === "POST") {
+        if (!env.CF_ACCOUNT_ID || !env.CF_IMAGES_TOKEN) {
+          return response({error:"Configure CF_ACCOUNT_ID and CF_IMAGES_TOKEN to upload animated GIFs."},503);
+        }
+        const form = await request.formData();
+        const file = form.get("file");
+        if (!file || typeof file.arrayBuffer !== "function") return response({error:"GIF file is required."},400);
+        if (file.type !== "image/gif") return response({error:"Only image/gif files are accepted."},415);
+        if (file.size > 10 * 1024 * 1024) return response({error:"GIF must be 10 MB or smaller."},413);
+        const uploadForm = new FormData();
+        uploadForm.append("file",file,"auto-post-motion-poster.gif");
+        uploadForm.append("metadata",JSON.stringify({source:"Auto Post Draft Manager",animated:true}));
+        const upload = await fetch("https://api.cloudflare.com/client/v4/accounts/" + env.CF_ACCOUNT_ID + "/images/v1",{
+          method:"POST",
+          headers:{Authorization:"Bearer " + env.CF_IMAGES_TOKEN},
+          body:uploadForm
+        });
+        const result = await upload.json();
+        if (!upload.ok || !result.success) return response({error:result.errors && result.errors[0] && result.errors[0].message || "Cloudflare Images GIF upload failed."},502);
+        const variants = result.result && result.result.variants || [];
+        const imageUrl = variants.find(v=>/public/i.test(v)) || variants[0];
+        if (!imageUrl) return response({error:"Cloudflare Images did not return a public GIF URL."},502);
+        return response({success:true,url:imageUrl,animated:true,content_type:"image/gif"});
+      }
+
       // DRAFTS: List
       if (path === "/api/drafts" && method === "GET") {
         const result = await env.DB.prepare(
