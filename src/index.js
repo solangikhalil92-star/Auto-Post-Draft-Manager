@@ -187,7 +187,7 @@ function safeArticleHTML(value) {
     .replace(/<script\b[\s\S]*?<\/script>/gi, "")
     .replace(/<style\b[\s\S]*?<\/style>/gi, "")
     .replace(/<(iframe|object|embed|form)\b[\s\S]*?<\/\1>/gi, "")
-    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, "")
+    .replace(/\s(?:on[a-z]+|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
     .replace(/(href|src)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi, '$1="#"')
     .trim();
 }
@@ -484,8 +484,12 @@ export default {
         await ensureBloggerTables(env);
         const state = url.searchParams.get("state") || "";
         const code = url.searchParams.get("code") || "";
-        const saved = await env.DB.prepare("SELECT state FROM blogger_oauth_state WHERE state=?").bind(state).first();
-        if (!saved || !code) return new Response("OAuth state invalid or expired. Return to the dashboard and reconnect.",{status:400});
+        const saved = await env.DB.prepare("SELECT state,created_at FROM blogger_oauth_state WHERE state=?").bind(state).first();
+        const stateAge = saved ? Date.now() - Date.parse(saved.created_at) : Number.POSITIVE_INFINITY;
+        if (!saved || !code || stateAge > 15 * 60 * 1000) {
+          if (saved) await env.DB.prepare("DELETE FROM blogger_oauth_state WHERE state=?").bind(state).run();
+          return new Response("OAuth state invalid or expired. Return to the dashboard and reconnect.",{status:400});
+        }
         await env.DB.prepare("DELETE FROM blogger_oauth_state WHERE state=?").bind(state).run();
         const tokenRes = await fetch("https://oauth2.googleapis.com/token",{
           method:"POST",
