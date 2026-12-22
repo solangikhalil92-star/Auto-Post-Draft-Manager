@@ -405,9 +405,9 @@ async function generateArticle(env, blog, data) {
   const prompt = [
     "Write an original, genuinely useful article in " + (poetry ? "English" : clean(data.language || "English",40)) + ".",
     "Return ONLY valid JSON with title, keyword, category, description, content, image_suggestions.",
-    "TOPIC LOCK: Stay strictly on the supplied topic and its search intent. Do not switch to a different subject or produce a generic article. The article title must clearly describe the exact topic; use the topic phrase naturally in the H1 and opening. Generate relevant H2/H3 headings that directly cover the topic, not generic headings.",
-    "Content must be semantic HTML with one H1, logical H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 relevant FAQs with direct answers.",
-    "Answer the actual search question. Cover related topics, entities, secondary concepts and user questions naturally. Avoid filler, repetition, keyword stuffing and copied wording.",
+    "STRICT TOPIC LOCK / NO TOPIC DRIFT: The PRIMARY topic is exactly: " + keyword + ". This exact topic is the article subject, not just a keyword hint. Stay on it from title and H1 through every H2/H3, paragraph, list, image and FAQ. Do not broaden into a different topic, adjacent person/product, general category, unrelated news, or generic filler. The title and first H1 must clearly state this topic. The opening paragraph must answer the question about this exact topic. Every section must directly explain a relevant part of this exact topic; remove sections that do not. If a working title is supplied, use it only if it accurately matches the primary topic: " + clean(data.title || "",300) + ".",
+    "The content field must contain the FULL finished article in one continuous semantic HTML document, not a teaser, outline, multipart response, or instructions to continue. Use one H1, logical topic-specific H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 FAQs with direct answers. Do not split the article into separate output parts or place article sections only in seo_brief.",
+    "Answer the actual search question about the exact primary topic. Cover only directly relevant related topics, entities, secondary concepts and user questions naturally. Keep every heading and FAQ specific to the primary topic. Avoid filler, repetition, keyword stuffing and copied wording.",
     "LINK RULE: " + clean(data.link_strategy || "Both internal and external", 80) + ". Follow this choice strictly.",
     "QUALITY SETTINGS: " + JSON.stringify(data.quality_settings || {}) + ". Apply enabled settings; do not force disabled items.",
     "IMAGE PREFERENCE: " + clean(data.image_preference || "3-4 relevant images", 80) + ". Produce at least three useful visual suggestions unless the topic genuinely does not benefit from visuals.",
@@ -416,7 +416,7 @@ async function generateArticle(env, blog, data) {
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
     "Target about " + Math.max(700,Math.min(2200,Number(data.word_count)||1100)) + " useful words.",
     poetry ? "URDU POETRY PROFILE: prose, headings, meta description, FAQs and alt text must be English. Poetry lines must be authentic Urdu script inside <blockquote dir=\"rtl\" lang=\"ur\">. Explain meaning and emotion in English outside poetry blocks. Never use Roman Urdu." : "",
-    "Create exactly 3 or 4 image suggestions, each with placement, section_topic, poetry_reference, poetry_meaning, emotion, prompt, alt, visual_type. Prompts must match a specific article H2 section and include a short section_topic matching that heading. When images are generated and hosted, insert actual hosted image URLs as figure/img/figcaption HTML immediately below their matching H2 in content. Never leave hosted image URLs only in a separate suggestions object; Blogger draft content must contain inline images.",
+    "Create exactly 3 or 4 image suggestions, each with placement, section_topic, poetry_reference, poetry_meaning, emotion, prompt, alt, visual_type. Every visual must depict the exact primary topic and match a specific relevant H2. When images are generated and hosted, insert actual hosted image URLs as figure/img/figcaption HTML immediately below their matching H2 inside the FULL content field. Never leave hosted image URLs only in a separate suggestions object; Blogger draft content must contain inline images. If actual images cannot be generated, return honest prompts-only status; never fake image URLs or claim prompt text is an embedded image.",
     "Use meta description under 160 characters. No scripts, style tags, fake links, or schema scripts."
   ].join("\n");
   const article = aiJSON(await askAI(env, "You are an expert people-first editor and semantic SEO specialist. Output valid JSON only.", prompt, 8500));
@@ -437,7 +437,7 @@ async function generateArticle(env, blog, data) {
   }).filter(post => post.topic_overlap >= 40).sort((a,b) => b.topic_overlap-a.topic_overlap).slice(0,5);
   return {
     title:clean(article.title || data.title || keyword,300),
-    keyword:clean(article.keyword || keyword,200),
+    keyword:keyword,
     category:clean(article.category || data.category || niche.category,180),
     description:clean(article.description,160),
     content:safeArticleHTML(article.content || ""),
