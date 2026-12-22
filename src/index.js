@@ -35,7 +35,7 @@ function rssItems(xml, source, limit = 12) {
   for (const item of matches.slice(0, limit)) {
     const get = tag => {
       const match = item.match(new RegExp(
-        `<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"
+        `<${tag}\\b[^>]*>([\s\\S]*?)<\\/${tag}>`, "i"
       ));
       return match ? decodeXML(match[1]).replace(/<[^>]*>/g, "").trim() : "";
     };
@@ -679,7 +679,7 @@ export default {
             const figure = '<figure class="article-image"><img src="' + safeUrl + '" alt="' + safeAlt + '" loading="lazy" width="1200" height="675" style="display:block;width:100%;max-width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>' + safeCaption + '</figcaption></figure>';
             const sectionWords = String(asset.section_topic || asset.placement || "").trim().toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3);
             let insertAt = -1;
-            const headingMatches = [...generated.content.matchAll(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi)];
+            const headingMatches = [...generated.content.matchAll(/<h2\b[^>]*>([\s\\S]*?)<\/h2>/gi)];
             for (const match of headingMatches) {
               const headingText = match[1].replace(/<[^>]+>/g,"").toLowerCase();
               if (sectionWords.length && sectionWords.some(word=>headingText.includes(word))) {
@@ -690,12 +690,12 @@ export default {
             if (insertAt >= 0) {
               generated.content = generated.content.slice(0,insertAt) + figure + generated.content.slice(insertAt);
             } else {
-              const firstHeading = generated.content.match(/<h2\\b[^>]*>[\\s\\S]*?<\\/h2>/i);
+              const firstHeading = generated.content.match(/<h2\b[^>]*>[\s\\S]*?<\/h2>/i);
               if (firstHeading) {
                 const pos = firstHeading.index + firstHeading[0].length;
                 generated.content = generated.content.slice(0,pos) + figure + generated.content.slice(pos);
               } else {
-                generated.content = generated.content.replace(/<\\/p>/i,"</p>" + figure);
+                generated.content = generated.content.replace(/<\/p>/i,"</p>" + figure);
               }
             }
           }
