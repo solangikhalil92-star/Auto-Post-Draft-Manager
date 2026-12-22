@@ -1065,7 +1065,7 @@ $("draftBlog").addEventListener("change", async () => {
 
 /* IMAGE SUGGESTIONS */
 
-function renderSEOBrief(brief) {
+function renderSEOBrief(brief, duplicateReview) {
  const box = $("seoBrief");
  if (!brief || typeof brief !== "object") { box.textContent = "No SEO research brief returned."; return; }
  const arr = v => Array.isArray(v) ? v : [];
@@ -1081,6 +1081,9 @@ function renderSEOBrief(brief) {
   '<div class="item"><strong>Related questions / FAQs</strong><ul>' + list(arr(brief.related_questions)) + '</ul></div>' +
   '<div class="item"><strong>Suggested outline</strong><ul>' + list(arr(brief.outline)) + '</ul></div>' +
   '<div class="item"><strong>Unique value angle</strong><p>' + escapeHTML(brief.unique_value_angle || "") + '</p></div>' +
+  '<div class="item"><strong>Existing-post topic overlap</strong><ul>' +
+   ((duplicateReview && duplicateReview.potential_topic_overlaps) || []).map(x => '<li>' + escapeHTML(x.title) + ' — ' + escapeHTML(x.topic_overlap) + '% topic overlap</li>').join('') +
+   '</ul><p class="muted">' + escapeHTML((duplicateReview && duplicateReview.warning) || "No matching existing post titles were found.") + '</p></div>' +
   '<p class="muted">Research suggestions are planning signals, not verified search-volume or ranking metrics. Fact-check current claims before publishing.</p>';
 }
 
@@ -1272,7 +1275,7 @@ async function generateArticleNow() {
   updateDraftLanguageDirection();
   updateWordCount();
 
-  renderSEOBrief(generated.seo_brief || result.seo_brief || {});
+  renderSEOBrief(generated.seo_brief || result.seo_brief || {}, generated.duplicate_review || result.duplicate_review || {});
   renderImageSuggestions(
    generated.image_suggestions || result.image_suggestions || [],
    generated.generated_images || result.generated_images || [],
