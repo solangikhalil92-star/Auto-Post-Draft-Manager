@@ -162,7 +162,7 @@ async function getResearchIdeas(blog, requestedHours = 10) {
         ? /pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i
         : niche.niche === "Urdu poetry and literature"
           ? /urdu|poetry|shayari|poet|ghazal|literature|book/i
-          : new RegExp(String(niche.niche || blog.name).split(/\\s+/).filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\$&")).join("|"),"i");
+          : /./i; // Generic blogs retain Trends items; category-specific Google News queries provide niche targeting.
     for (const item of trends) {
       if (!nicheWords.test(item.title)) continue;
       ideas.push({ ...item, category: "Google Trends · niche match", region: locale.region, trend_signal: "Google Trends RSS", trend_score: 100, trend_label: "Trending search", age_hours: null, freshness_window_hours: hours });
