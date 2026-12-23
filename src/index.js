@@ -128,36 +128,40 @@ async function getResearchIdeas(blog, requestedHours = 10) {
   const inWindow = item => item.publishedAt && item.publishedAt >= cutoff && item.publishedAt <= now;
   const entertainmentMatch = /bollywood|hindi cinema|hindi film|indian cinema|movie|movies|film|films|actor|actress|celebrity|celebrities|star|director|trailer|teaser|box office|ott|netflix|prime video|streaming|entertainment|filmfare|award|ranbir|alia|shah rukh|salman|deepika|ranveer|akshay|katrina|hrithik|aamir|kareena|kiara|prabhas|tollywood|kollywood/i;
 
-  // Google Trends: scan multiple international regions, but only retain cinema/entertainment matches.
-  for (const region of regions) {
+  // Fetch source feeds concurrently so topic search does not wait for each RSS request serially.
+  const trendsResults = await Promise.all(regions.map(async region => {
     try {
       const xml = await fetchText("https://trends.google.com/trending/rss?geo=" + region.gl);
-      const trends = rssItems(xml,"Google Trends · " + region.name,30);
-      for (const item of trends) {
-        // Strict mode: Google Trends RSS often omits publication timestamps.
-        // Untimestamped items cannot prove they are inside the 5-hour window, so reject them.
-        if (!inWindow(item)) continue;
-        if (isBollywood && !entertainmentMatch.test(item.title)) continue;
-        if (!isBollywood && niche.niche === "General news and current affairs" && !/pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i.test(item.title)) continue;
-        if (!isBollywood && niche.niche === "Urdu poetry and literature" && !/urdu|poetry|shayari|poet|ghazal|literature|book/i.test(item.title)) continue;
-        const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
-        ideas.push({...item,category:"Google Trends · niche match",region:region.name,trend_signal:"Google Trends RSS · timestamp verified",trend_score:100,trend_label:"Trending search",age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours});
-      }
-    } catch(e) { errors.push("Google Trends " + region.name + ": " + e.message); }
+      return {region,items:rssItems(xml,"Google Trends · " + region.name,30),error:null};
+    } catch(e) { return {region,items:[],error:"Google Trends " + region.name + ": " + e.message}; }
+  }));
+  for (const batch of trendsResults) {
+    if (batch.error) { errors.push(batch.error); continue; }
+    for (const item of batch.items) {
+      if (!inWindow(item)) continue;
+      if (isBollywood && !entertainmentMatch.test(item.title)) continue;
+      if (!isBollywood && niche.niche === "General news and current affairs" && !/pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i.test(item.title)) continue;
+      if (!isBollywood && niche.niche === "Urdu poetry and literature" && !/urdu|poetry|shayari|poet|ghazal|literature|book/i.test(item.title)) continue;
+      const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
+      ideas.push({...item,category:"Google Trends · niche match",region:batch.region.name,trend_signal:"Google Trends RSS · timestamp verified",trend_score:100,trend_label:"Trending search",age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours});
+    }
   }
 
-  // Google News: targeted queries across global English-language markets.
-  for (const [category,query] of categoryQueries) {
-    for (const region of regions) {
-      try {
-        const rssUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=" + region.hl + "&gl=" + region.gl + "&ceid=" + region.ceid;
-        const fresh = rssItems(await fetchText(rssUrl),"Google News · " + category + " · " + region.name,12).filter(inWindow);
-        for (const item of fresh) {
-          if (isBollywood && !entertainmentMatch.test(item.title)) continue;
-          const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
-          ideas.push({...item,category,region:region.name,age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours,trend_signal:"Recent niche news coverage",trend_score:Math.max(50,Math.round(90-ageHours*4)),trend_label:ageHours<=2?"Very recent":ageHours<=5?"Fresh topic":"Recent topic"});
-        }
-      } catch(e) { errors.push(category + " " + region.name + ": " + e.message); }
+  // Google News: targeted niche queries across regions, fetched in parallel with strict timestamp filtering.
+  const newsJobs = categoryQueries.flatMap(([category,query]) => regions.map(async region => {
+    try {
+      const rssUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=" + region.hl + "&gl=" + region.gl + "&ceid=" + region.ceid;
+      const fresh = rssItems(await fetchText(rssUrl),"Google News · " + category + " · " + region.name,12).filter(inWindow);
+      return {category,region,items:fresh,error:null};
+    } catch(e) { return {category,region,items:[],error:category + " " + region.name + ": " + e.message}; }
+  }));
+  const newsResults = await Promise.all(newsJobs);
+  for (const batch of newsResults) {
+    if (batch.error) { errors.push(batch.error); continue; }
+    for (const item of batch.items) {
+      if (isBollywood && !entertainmentMatch.test(item.title)) continue;
+      const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
+      ideas.push({...item,category:batch.category,region:batch.region.name,age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours,trend_signal:"Recent niche news coverage",trend_score:Math.max(50,Math.round(90-ageHours*4)),trend_label:ageHours<=2?"Very recent":ageHours<=5?"Fresh topic":"Recent topic"});
     }
   }
 
