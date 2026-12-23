@@ -108,6 +108,20 @@ async function getResearchIdeas(blog, requestedHours = 10) {
   const ideas = [];
   const errors = [];
   const isBollywood = niche.niche === "Bollywood and entertainment";
+  const isUrduPoetry = niche.niche === "Urdu poetry and literature";
+  if (!isBollywood && !isUrduPoetry) {
+    return {
+      blog:{id:blog.id,name:blog.name,url:blog.url},
+      niche:niche.niche,
+      target_region:"Niche-only mode",
+      categories:"Bollywood News or Urdu Poetry only",
+      topics:[],
+      source_count:0,
+      strict_niche_filter:true,
+      message:"Topic research is restricted to Bollywood News and Urdu Poetry websites. Add/select a supported niche blog to fetch topics.",
+      errors:[]
+    };
+  }
   const regions = isBollywood
     ? [{hl:"en-IN",gl:"IN",ceid:"IN:en",name:"India"},{hl:"en-US",gl:"US",ceid:"US:en",name:"United States"},{hl:"en-GB",gl:"GB",ceid:"GB:en",name:"United Kingdom"},{hl:"en-CA",gl:"CA",ceid:"CA:en",name:"Canada"},{hl:"en-AU",gl:"AU",ceid:"AU:en",name:"Australia"}]
     : [{hl:niche.niche === "General news and current affairs" ? "en-PK":"en-PK",gl:"PK",ceid:"PK:en",name:"Pakistan"}];
@@ -329,6 +343,7 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
         "IMAGE ALT DESCRIPTION: " + clean(item.alt || "",240) + ".",
         "VISUAL TYPE: " + clean(item.visual_type || "editorial illustration",120) + ".",
         "SECTION-SPECIFIC VISUAL BRIEF: " + clean(item.prompt || "",900) + ".",
+        "NICHE VISUAL MATCH: For Bollywood articles, make the image unmistakably film-entertainment related and specific to the named movie, celebrity, trailer, event or article section; do not create generic news imagery. For Urdu poetry, create an appropriate literary/poetic scene that matches the exact verse, theme, emotion and section (such as calligraphy-free poetry book, ink pen, moonlit setting, symbolic romantic/sad imagery); never use Bollywood celebrity or unrelated news visuals.",
         "The illustration must visibly represent the exact article topic and this section, not merely the broad website niche. Use topic-recognizable subjects, objects, setting and visual details. Do not substitute a generic image, unrelated subject, or generic industry icon. If the topic names a specific real-world subject, depict that subject accurately without inventing identifying details.",
         "Use a clear composition, professional colors, strong visual storytelling, and a polished editorial illustration style. No text, letters, logos, watermarks, borders, collages, or image grids."
       ].join("\\n");
@@ -461,6 +476,7 @@ async function generateArticle(env, blog, data) {
     "Write an original, genuinely useful article in " + (poetry ? "English" : clean(data.language || "English",40)) + ".",
     "Return ONLY valid JSON with title, keyword, category, description, content, image_suggestions.",
     "STRICT TOPIC LOCK / NO TOPIC DRIFT: The PRIMARY topic is exactly: " + keyword + ". This exact topic is the article subject, not just a keyword hint. Stay on it from title and H1 through every H2/H3, paragraph, list, image and FAQ. Do not broaden into a different topic, adjacent person/product, general category, unrelated news, or generic filler. The title and first H1 must clearly state this topic. The opening paragraph must answer the question about this exact topic. Every section must directly explain a relevant part of this exact topic; remove sections that do not. If a working title is supplied, use it only if it accurately matches the primary topic: " + clean(data.title || "",300) + ".",
+    "STRICT NICHE MATCH: Website niche is " + niche.niche + ". Bollywood sites must produce only Bollywood/Hindi film industry news, stars, actors, films, trailers, OTT, reviews, awards or box-office content that directly matches the chosen topic. Urdu poetry sites must produce only Urdu poetry/Shayari/literary content directly matching the chosen topic, with accurate Urdu verses/poet context and explanations; never drift into general news or Bollywood. The entire article, title, category, FAQs and all image concepts must fit both the selected topic and this website niche.",
     "The content field must contain the FULL finished article in one continuous semantic HTML document, not a teaser, outline, multipart response, or instructions to continue. Use one H1, logical topic-specific H2/H3, direct answer near the start, useful paragraphs, lists where useful, and 4-6 FAQs with direct answers. Do not split the article into separate output parts or place article sections only in seo_brief.",
     "BLOGGER ARTICLE FORMAT REFERENCE: Build content as one complete <article>...</article> HTML block, matching a polished movie-guide/editorial post: one <h1> headline with topic and useful details; 2 informative intro paragraphs; a relevant featured image figure; specific <h2> sections; concise paragraphs; cast/specification details as <ul><li> where appropriate; additional inline image figures between relevant sections; audience/review or practical information only when verifiable; legitimate external reference links when useful; 4-6 <h3> FAQ questions followed by direct <p> answers; and a concluding paragraph. Adapt sections to the actual subject—do not force movie-only sections on other niches. Use Blogger-compatible simple HTML only. Every image figure must have <img src=\"REAL_HOSTED_IMAGE_URL\" alt=\"descriptive alt text\"> and optional <figcaption>; never output image-generation prompts, placeholder URLs, empty alt attributes, or a separate image-prompt block inside the article body.",
     "ALL SEO OPTIMIZATION MUST BE APPLIED NATURALLY INSIDE THE ARTICLE CONTENT, not shown as a separate SEO report, checklist, research brief, keyword dump, score, or instructions outside the article. Use search intent, direct answer, semantically related terms, relevant entities, topical subtopics, clear H2/H3 structure, useful internal links, accurate external citations when available, descriptive image alt text, and concise FAQ answers organically in the article. Do not expose planning notes to readers.",
