@@ -568,7 +568,8 @@ async function resolveUserSession(env,request) {
  if(!row||Date.parse(row.expires_at)<=Date.now()){if(row)await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash=?").bind(tokenHash).run();return null;}
  return row;
 }
-\nexport default {
+
+export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
