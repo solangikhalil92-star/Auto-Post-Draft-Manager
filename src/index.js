@@ -106,127 +106,84 @@ async function getResearchIdeas(blog, requestedHours = 10) {
   const cutoff = now - hours * 3600000;
   const ideas = [];
   const errors = [];
+  const isBollywood = niche.niche === "Bollywood and entertainment";
+  const regions = isBollywood
+    ? [{hl:"en-IN",gl:"IN",ceid:"IN:en",name:"India"},{hl:"en-US",gl:"US",ceid:"US:en",name:"United States"},{hl:"en-GB",gl:"GB",ceid:"GB:en",name:"United Kingdom"},{hl:"en-CA",gl:"CA",ceid:"CA:en",name:"Canada"},{hl:"en-AU",gl:"AU",ceid:"AU:en",name:"Australia"}]
+    : [{hl:niche.niche === "General news and current affairs" ? "en-PK":"en-PK",gl:"PK",ceid:"PK:en",name:"Pakistan"}];
+  const categoryQueries = isBollywood ? [
+    ["Bollywood News","Bollywood latest news Hindi film industry"],
+    ["Bollywood Celebrities","Bollywood actor actress celebrity news"],
+    ["Movies & Releases","upcoming Bollywood Hindi movies release announcement"],
+    ["Trailers & Teasers","Bollywood movie trailer teaser released"],
+    ["OTT Releases","Hindi Bollywood OTT releases Netflix Prime streaming"],
+    ["Box Office","Bollywood box office collection latest"],
+    ["Movie Reviews","Bollywood Hindi movie review released"],
+    ["Celebrity Trending","Bollywood celebrity viral news social media"]
+  ] : niche.niche === "General news and current affairs" ? [
+    ["Pakistan Breaking News","Pakistan latest breaking news"],["Pakistan Politics","Pakistan politics government parliament"],["Pakistan Economy","Pakistan economy business inflation"],["World News","world international breaking news"],["Technology & AI","technology artificial intelligence latest news"],["Cricket & Sports","Pakistan cricket sports latest news"],["Entertainment","Pakistan entertainment celebrities dramas"],["Current Affairs","Pakistan current affairs today"]
+  ] : niche.niche === "Urdu poetry and literature" ? [
+    ["Urdu Poetry","Urdu poetry latest popular ghazal"],["Urdu Shayari","Urdu shayari mohabbat sad poetry"],["Urdu Poets","Urdu poets literary news works"],["Poetry & Literature","South Asian poetry literature books"]
+  ] : niche.queries.slice(0,8).map(q=>[niche.category || "Website niche",q]);
+  const inWindow = item => item.publishedAt && item.publishedAt >= cutoff && item.publishedAt <= now + 300000;
+  const entertainmentMatch = /bollywood|hindi cinema|hindi film|indian cinema|movie|movies|film|films|actor|actress|celebrity|celebrities|star|director|trailer|teaser|box office|ott|netflix|prime video|streaming|entertainment|filmfare|award|ranbir|alia|shah rukh|salman|deepika|ranveer|akshay|katrina|hrithik|aamir|kareena|kiara|prabhas|tollywood|kollywood/i;
 
-  // Match search locale to the selected site's audience/niche.
-  const locale = niche.niche === "Bollywood and entertainment"
-    ? { hl: "en-IN", gl: "IN", ceid: "IN:en", region: "India" }
-    : niche.niche === "General news and current affairs"
-      ? { hl: "en-PK", gl: "PK", ceid: "PK:en", region: "Pakistan" }
-      : { hl: "en-PK", gl: "PK", ceid: "PK:en", region: "Pakistan" };
-
-  let categoryQueries;
-  if (niche.niche === "Bollywood and entertainment") {
-    categoryQueries = [
-      ["Bollywood Breaking News", "Bollywood latest breaking news Hindi film industry"],
-      ["Bollywood Celebrities", "Bollywood actor actress celebrity news"],
-      ["Upcoming Bollywood Movies", "upcoming Bollywood Hindi movies release date announcement"],
-      ["Movie Trailers & Teasers", "Bollywood movie trailer teaser released"],
-      ["OTT Releases", "Hindi Bollywood OTT releases streaming"],
-      ["Box Office", "Bollywood box office collection latest"],
-      ["Movie Reviews", "Bollywood Hindi movie review released"],
-      ["Celebrity Events & Viral News", "Bollywood celebrity viral news social media"]
-    ];
-  } else if (niche.niche === "General news and current affairs") {
-    categoryQueries = [
-      ["Pakistan Breaking News", "Pakistan latest breaking news"],
-      ["Pakistan Politics", "Pakistan politics government parliament"],
-      ["Pakistan Economy", "Pakistan economy business inflation"],
-      ["World News", "world international breaking news"],
-      ["Technology & AI", "technology artificial intelligence latest news"],
-      ["Cricket & Sports", "Pakistan cricket sports latest news"],
-      ["Entertainment", "Pakistan entertainment celebrities dramas"],
-      ["Current Affairs", "Pakistan current affairs today"]
-    ];
-  } else if (niche.niche === "Urdu poetry and literature") {
-    categoryQueries = [
-      ["Urdu Poetry", "Urdu poetry latest popular ghazal"],
-      ["Urdu Shayari", "Urdu shayari mohabbat sad poetry"],
-      ["Urdu Poets", "Urdu poets literary news works"],
-      ["Poetry & Literature", "South Asian poetry literature books"]
-    ];
-  } else {
-    categoryQueries = niche.queries.slice(0, 8).map((query, i) => [niche.category || "Website niche", query]);
-  }
-
-  const inWindow = (item) => item.publishedAt &&
-    item.publishedAt >= cutoff &&
-    item.publishedAt <= now + 300000;
-
-  // Google Trends RSS gives a trend signal; restrict broad Trends items to this blog's niche.
-  try {
-    const trendsXml = await fetchText("https://trends.google.com/trending/rss?geo=" + locale.gl);
-    const trends = rssItems(trendsXml, "Google Trends · " + locale.region, 30);
-    const nicheWords = niche.niche === "Bollywood and entertainment"
-      ? /bollywood|hindi film|movie|film|actor|actress|celebrity|ott|box office|trailer|cinema/i
-      : niche.niche === "General news and current affairs"
-        ? /pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i
-        : niche.niche === "Urdu poetry and literature"
-          ? /urdu|poetry|shayari|poet|ghazal|literature|book/i
-          : /./i; // Generic blogs retain Trends items; category-specific Google News queries provide niche targeting.
-    for (const item of trends) {
-      if (!nicheWords.test(item.title)) continue;
-      ideas.push({ ...item, category: "Google Trends · niche match", region: locale.region, trend_signal: "Google Trends RSS", trend_score: 100, trend_label: "Trending search", age_hours: null, freshness_window_hours: hours });
-    }
-  } catch (e) {
-    errors.push("Google Trends RSS: " + e.message);
-  }
-
-  // Search Google News using niche-specific queries and the site's target region.
-  for (const [category, query] of categoryQueries) {
+  // Google Trends: scan multiple international regions, but only retain cinema/entertainment matches.
+  for (const region of regions) {
     try {
-      const rssUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) +
-        "&hl=" + locale.hl + "&gl=" + locale.gl + "&ceid=" + locale.ceid;
-      const fresh = rssItems(await fetchText(rssUrl), "Google News · " + category, 15).filter(inWindow);
-      for (const item of fresh) {
-        const ageHours = Math.max(0, (now - item.publishedAt) / 3600000);
-        ideas.push({
-          ...item,
-          category,
-          region: locale.region,
-          age_hours: Math.round(ageHours * 10) / 10,
-          freshness_window_hours: hours,
-          trend_signal: "Recent niche news coverage",
-          trend_score: Math.max(50, Math.round(90 - ageHours * 4)),
-          trend_label: ageHours <= 2 ? "Very recent" : ageHours <= 5 ? "Fresh topic" : "Recent topic"
-        });
+      const xml = await fetchText("https://trends.google.com/trending/rss?geo=" + region.gl);
+      const trends = rssItems(xml,"Google Trends · " + region.name,30);
+      for (const item of trends) {
+        if (isBollywood && !entertainmentMatch.test(item.title)) continue;
+        if (!isBollywood && niche.niche === "General news and current affairs" && !/pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i.test(item.title)) continue;
+        if (!isBollywood && niche.niche === "Urdu poetry and literature" && !/urdu|poetry|shayari|poet|ghazal|literature|book/i.test(item.title)) continue;
+        ideas.push({...item,category:"Google Trends · niche match",region:region.name,trend_signal:"Google Trends RSS",trend_score:100,trend_label:"Trending search",age_hours:null,freshness_window_hours:hours});
       }
-    } catch (e) {
-      errors.push(category + ": " + e.message);
+    } catch(e) { errors.push("Google Trends " + region.name + ": " + e.message); }
+  }
+
+  // Google News: targeted queries across global English-language markets.
+  for (const [category,query] of categoryQueries) {
+    for (const region of regions) {
+      try {
+        const rssUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=" + region.hl + "&gl=" + region.gl + "&ceid=" + region.ceid;
+        const fresh = rssItems(await fetchText(rssUrl),"Google News · " + category + " · " + region.name,12).filter(inWindow);
+        for (const item of fresh) {
+          if (isBollywood && !entertainmentMatch.test(item.title)) continue;
+          const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
+          ideas.push({...item,category,region:region.name,age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours,trend_signal:"Recent niche news coverage",trend_score:Math.max(50,Math.round(90-ageHours*4)),trend_label:ageHours<=2?"Very recent":ageHours<=5?"Fresh topic":"Recent topic"});
+        }
+      } catch(e) { errors.push(category + " " + region.name + ": " + e.message); }
     }
   }
 
-  // Merge identical headlines and boost topics independently found in multiple feeds.
   const unique = new Map();
   for (const item of ideas) {
-    const key = item.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const key = item.title.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
     if (!key) continue;
     const previous = unique.get(key);
-    if (!previous) {
-      unique.set(key, { ...item, matched_sources: [item.source], trend_score: Number(item.trend_score || 0) });
-    } else {
-      previous.matched_sources = [...new Set([...(previous.matched_sources || []), item.source])];
-      previous.trend_score = Math.min(100, Math.max(previous.trend_score, Number(item.trend_score || 0)) + 8);
-      previous.trend_label = previous.trend_score >= 90 ? "High trend signal" : "Multi-source topic";
+    if (!previous) unique.set(key,{...item,matched_sources:[item.source],trend_score:Number(item.trend_score || 0)});
+    else {
+      previous.matched_sources = [...new Set([...(previous.matched_sources || []),item.source])];
+      previous.trend_score = Math.min(100,Math.max(previous.trend_score,Number(item.trend_score || 0))+8);
+      previous.trend_label = previous.trend_score >= 90 ? "High trend signal":"Multi-source topic";
       if (!previous.link && item.link) previous.link = item.link;
     }
   }
-
   const topics = Array.from(unique.values())
-    .map(item => ({ ...item, source_count: item.matched_sources.length }))
-    .sort((a, b) => b.trend_score - a.trend_score || (a.publishedAt || 0) - (b.publishedAt || 0))
-    .slice(0, 60);
-
+    .map(item=>({...item,source_count:item.matched_sources.length}))
+    .sort((a,b)=>b.trend_score-a.trend_score || (b.publishedAt || 0)-(a.publishedAt || 0))
+    .slice(0,isBollywood?25:60);
   return {
-    blog: { id: blog.id, name: blog.name, url: blog.url },
-    niche: niche.niche,
-    target_region: locale.region,
-    categories: niche.category,
+    blog:{id:blog.id,name:blog.name,url:blog.url},
+    niche:niche.niche,
+    target_region:isBollywood?"Worldwide · India, US, UK, Canada, Australia":regions[0].name,
+    categories:niche.category,
     topics,
-    source_count: categoryQueries.length + 1,
-    freshness_window_hours: hours,
-    trend_method: "Google Trends niche-filtered RSS plus region- and niche-specific Google News RSS; freshness and cross-feed matching are ranking signals, not verified search-volume measurements.",
-    freshness_rule: "Google News articles must have a publication timestamp in the selected last 1–10 hours. Google Trends RSS entries are current trend feed matches and may not include a publication timestamp.",
-    sources: ["Google Trends RSS · niche-matched", "Google News RSS · niche and region targeted"],
+    source_count:categoryQueries.length*regions.length+regions.length,
+    freshness_window_hours:hours,
+    trend_method:"Google Trends RSS across multiple target countries plus niche-targeted Google News RSS; relevance, recency and cross-feed matches are ranking signals, not verified search-volume measurements.",
+    freshness_rule:"Google News articles must have publication timestamps in the selected last 1–10 hours. Google Trends entries are current feed matches and may lack timestamps. Bollywood results are filtered to entertainment/cinema headlines.",
+    sources:["Google Trends RSS · international niche filter","Google News RSS · niche-specific and multi-region"],
     errors
   };
 }
