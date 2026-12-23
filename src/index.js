@@ -29,28 +29,12 @@ function decodeXML(value) {
 }
 
 function rssItems(xml, source, limit = 12) {
-  const items = [];
-  const matches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
-
-  for (const item of matches.slice(0, limit)) {
-    const get = tag => {
-      const match = item.match(new RegExp(
-        `<${tag}\\b[^>]*>([\s\\S]*?)<\\/${tag}>`, "i"
-      ));
-      return match ? decodeXML(match[1]).replace(/<[^>]*>/g, "").trim() : "";
-    };
-
-    const title = get("title");
-    const link = get("link");
-
-    if (title) items.push({
-      title: title.slice(0, 300),
-      link: link.slice(0, 1000),
-      source
-    });
-  }
-
-  return items;
+  const items = [], matches = xml.match(/<item\\b[\\s\\S]*?<\\/item>/gi) || [];
+  for (const item of matches.slice(0,limit)) {
+    const get = tag => { const m=item.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`,"i")); return m?decodeXML(m[1]).replace(/<[^>]*>/g,"").trim():""; };
+    const title=get("title"),link=get("link"),pubDate=get("pubDate"),publishedAt=pubDate?Date.parse(pubDate):null;
+    if(title) items.push({title:title.slice(0,300),link:link.slice(0,1000),source,publishedAt:Number.isFinite(publishedAt)?publishedAt:null});
+  } return items;
 }
 
 function nicheFor(blog) {
@@ -115,72 +99,32 @@ async function fetchText(url) {
   return await result.text();
 }
 
-async function getResearchIdeas(blog) {
-  const niche = nicheFor(blog);
-  const ideas = [];
-  const errors = [];
-
-  // Google Trends Pakistan RSS
+async function getResearchIdeas(blog, requestedHours = 10) {
+  const niche=nicheFor(blog),hours=Math.max(1,Math.min(10,Number(requestedHours)||10)),cutoff=Date.now()-hours*3600000,ideas=[],errors=[];
+  const categories=[
+    ["World & breaking news","breaking news world global events"],["Technology & AI","technology artificial intelligence AI latest"],
+    ["Business & economy","global business economy markets finance"],["Politics & government","world politics elections government"],
+    ["Science & space","science space NASA discoveries"],["Sports","international sports football cricket basketball"],
+    ["Entertainment & celebrities","entertainment celebrity film music TV"],["Gaming & esports","gaming esports video games"],
+    ["Social & viral internet","viral social media internet memes creators"],["Health & lifestyle","health lifestyle wellness research"],
+    ["Climate & environment","climate environment weather sustainability"],["Travel & culture","travel culture festivals global"]
+  ];
+  for(const [category,query] of categories) try {
+    const url="https://news.google.com/rss/search?q="+encodeURIComponent(query)+"&hl=en-US&gl=US&ceid=US:en";
+    ideas.push(...rssItems(await fetchText(url),"Google News · "+category,15).filter(x=>x.publishedAt&&x.publishedAt>=cutoff&&x.publishedAt<=Date.now()+300000)
+      .map(x=>({...x,category,region:"Worldwide",age_hours:Math.round((Date.now()-x.publishedAt)/360000)/10,freshness_window_hours:hours})));
+  } catch(e){errors.push(category+": "+e.message);}
   try {
-    const xml = await fetchText(
-      "https://trends.google.com/trending/rss?geo=PK"
-    );
-    ideas.push(...rssItems(xml, "Google Trends", 15));
-  } catch (error) {
-    errors.push("Google Trends: " + error.message);
-  }
-
-  // Google News RSS for the selected website niche
-  try {
-    const query = encodeURIComponent(niche.queries[0]);
-    const url =
-      `https://news.google.com/rss/search?q=${query}` +
-      "&hl=en-PK&gl=PK&ceid=PK:en";
-    const xml = await fetchText(url);
-    ideas.push(...rssItems(xml, "Google News", 15));
-  } catch (error) {
-    errors.push("Google News: " + error.message);
-  }
-
-  // Google Search Suggestions
-  for (const term of niche.queries.slice(0, 3)) {
-    try {
-      const url =
-        "https://suggestqueries.google.com/complete/search" +
-        `?client=firefox&q=${encodeURIComponent(term)}`;
-      const data = JSON.parse(await fetchText(url));
-      const suggestions = Array.isArray(data[1]) ? data[1] : [];
-
-      for (const title of suggestions) {
-        ideas.push({
-          title: String(title).slice(0, 300),
-          link: "",
-          source: "Google Search Suggestions"
-        });
-      }
-    } catch (error) {
-      errors.push("Search Suggestions: " + error.message);
-    }
-  }
-
-  const unique = new Map();
-
-  for (const idea of ideas) {
-    const key = idea.title.toLowerCase().trim();
-    if (key && !unique.has(key)) unique.set(key, idea);
-  }
-
-  return {
-    blog: { id: blog.id, name: blog.name, url: blog.url },
-    niche: niche.niche,
-    categories: niche.category,
-    topics: Array.from(unique.values()).slice(0, 40),
-    sources: ["Google Trends", "Google Search Suggestions", "Google News"],
-    errors
-  };
+    const url="https://news.google.com/rss/search?q="+encodeURIComponent(niche.queries[0])+"&hl=en-PK&gl=PK&ceid=PK:en";
+    ideas.push(...rssItems(await fetchText(url),"Google News · Website niche",15).filter(x=>x.publishedAt&&x.publishedAt>=cutoff)
+      .map(x=>({...x,category:niche.niche,region:"Niche",age_hours:Math.round((Date.now()-x.publishedAt)/360000)/10,freshness_window_hours:hours})));
+  } catch(e){errors.push("Niche news: "+e.message);}
+  const unique=new Map(); for(const item of ideas){const k=item.title.toLowerCase().trim();if(k&&!unique.has(k))unique.set(k,item);}
+  return {blog:{id:blog.id,name:blog.name,url:blog.url},niche:niche.niche,categories:"Worldwide: world news, technology, AI, business, economy, politics, science, space, sports, entertainment, celebrities, gaming, viral internet, health, climate, travel and culture",
+    topics:Array.from(unique.values()).sort((a,b)=>b.publishedAt-a.publishedAt).slice(0,100),source_count:categories.length+1,freshness_window_hours:hours,
+    freshness_rule:"Publication timestamp in selected last 1–10 hours; timestamp is a freshness proxy, not proof the topic began trending then.",
+    sources:["Google News RSS worldwide category searches","Google News RSS selected blog niche"],errors};
 }
-
-
 
 function safeArticleHTML(value) {
   return String(value || "")
@@ -595,7 +539,7 @@ export default {
 
         if (!blog) return response({ error: "Connected blog not found" }, 404);
 
-        const result = await getResearchIdeas(blog);
+        const result = await getResearchIdeas(blog, data.hours || 10);
 
         // Replace this blog's saved topic list with fresh trend results only.
         await env.DB.prepare("DELETE FROM research WHERE blog_id = ?").bind(blogId).run();
