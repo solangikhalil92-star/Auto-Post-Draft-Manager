@@ -670,6 +670,91 @@ async function resolveUserSession(env,request) {
       }catch(error){return response({error:"Authentication service error",message:error.message},500);}
     }
 
+
+    // Tenant-scoped free SaaS API. These routes never read or modify legacy-admin rows.
+    if (path.startsWith("/api/saas/")) {
+      const user = await resolveUserSession(env, request);
+      if (!user) return response({error:"Please sign in to continue."},401);
+      try {
+        if (path === "/api/saas/blogs" && method === "GET") {
+          const rows = await env.DB.prepare("SELECT id,name,url,created_at FROM blogs WHERE owner_id=? ORDER BY id DESC").bind(user.id).all();
+          return response({blogs:rows.results || []});
+        }
+        if (path === "/api/saas/blogs" && method === "POST") {
+          const data=await request.json();
+          if(!clean(data.name,150)||!httpUrl(data.url)) return response({error:"A valid website name and HTTP(S) URL are required."},400);
+          const parsed=new URL(data.url);
+          const existing=await env.DB.prepare("SELECT id FROM blogs WHERE owner_id=? AND url=?").bind(user.id,parsed.href).first();
+          if(existing) return response({error:"This website is already in your account."},409);
+          const result=await env.DB.prepare("INSERT INTO blogs (name,url,created_at,owner_id) VALUES (?,?,?,?)").bind(clean(data.name,150),parsed.href,new Date().toISOString(),user.id).run();
+          return response({success:true,id:result.meta.last_row_id},201);
+        }
+        if (path === "/api/saas/research" && method === "GET") {
+          const blogId=url.searchParams.get("blog_id");
+          let result;
+          if(blogId) {
+            const owned=await env.DB.prepare("SELECT id FROM blogs WHERE id=? AND owner_id=?").bind(Number(blogId),user.id).first();
+            if(!owned)return response({error:"Website not found in your account."},404);
+            result=await env.DB.prepare("SELECT id,blog_id,keyword,category,details,created_at FROM research WHERE owner_id=? AND blog_id=? ORDER BY id DESC LIMIT 200").bind(user.id,Number(blogId)).all();
+          } else {
+            result=await env.DB.prepare("SELECT id,blog_id,keyword,category,details,created_at FROM research WHERE owner_id=? ORDER BY id DESC LIMIT 200").bind(user.id).all();
+          }
+          return response({research:result.results||[]});
+        }
+        if (path === "/api/saas/research" && method === "POST") {
+          const data=await request.json(),blogId=Number(data.blog_id),keyword=clean(data.keyword,200);
+          if(!Number.isInteger(blogId)||blogId<1||!keyword)return response({error:"Choose your website and enter a topic."},400);
+          const owned=await env.DB.prepare("SELECT id FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
+          if(!owned)return response({error:"Website not found in your account."},404);
+          const result=await env.DB.prepare("INSERT INTO research (keyword,category,created_at,blog_id,details,owner_id) VALUES (?,?,?,?,?,?)").bind(keyword,clean(data.category,150),new Date().toISOString(),blogId,JSON.stringify(data.details||{}),user.id).run();
+          return response({success:true,id:result.meta.last_row_id},201);
+        }
+        if (path === "/api/saas/drafts" && method === "GET") {
+          const result=await env.DB.prepare("SELECT id,blog_id,title,content,category,keyword,description,status,created_at FROM drafts WHERE owner_id=? ORDER BY id DESC LIMIT 100").bind(user.id).all();
+          return response({drafts:result.results||[]});
+        }
+        if (path === "/api/saas/drafts" && method === "POST") {
+          const data=await request.json(),blogId=Number(data.blog_id);
+          if(!clean(data.title,300)||!String(data.content||"").trim())return response({error:"Article title and content are required."},400);
+          const owned=await env.DB.prepare("SELECT id FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
+          if(!owned)return response({error:"Website not found in your account."},404);
+          const result=await env.DB.prepare("INSERT INTO drafts (blog_id,title,content,category,keyword,description,status,created_at,owner_id) VALUES (?,?,?,?,?,?, 'draft',?,?)").bind(blogId,clean(data.title,300),safeArticleHTML(data.content),clean(data.category,150),clean(data.keyword,200),clean(data.description,500),new Date().toISOString(),user.id).run();
+          return response({success:true,id:result.meta.last_row_id,status:"draft"},201);
+        }
+        const deleteMatch=path.match(/^\/api\/saas\/drafts\/(\d+)$/);
+        if(deleteMatch && method==="DELETE") {
+          const result=await env.DB.prepare("DELETE FROM drafts WHERE id=? AND owner_id=?").bind(Number(deleteMatch[1]),user.id).run();
+          return response({success:true,deleted:Number(result.meta.changes||0)>0});
+        }
+        if(path==="/api/saas/generate" && method==="POST") {
+          const data=await request.json(),blogId=Number(data.blog_id);
+          const blog=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
+          if(!blog)return response({error:"Website not found in your account."},404);
+          const generated=await generateArticle(env,blog,data);
+          if(env.CF_ACCOUNT_ID&&env.CF_IMAGES_TOKEN) {
+            const assets=await generateImageAssets(env,generated.image_suggestions,{topic:generated.keyword,title:generated.title,category:generated.category,niche:nicheFor(blog).niche});
+            generated.generated_images=assets.images;generated.image_generation_status=assets.status;generated.image_generation_message=assets.message;
+            for(const asset of assets.images.filter(x=>x.success).reverse()) {
+              const esc=v=>String(v||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+              const figure='<figure><img src="'+esc(asset.url)+'" alt="'+esc(asset.alt)+'" loading="lazy" style="width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>'+esc(asset.alt)+'</figcaption></figure>';
+              const heads=[...generated.content.matchAll(/<h2\\b[^>]*>[\\s\\S]*?<\\/h2>/gi)];
+              const target=String(asset.section_topic||"").toLowerCase();
+              const match=heads.find(h=>target&&h[0].toLowerCase().includes(target));
+              const pos=match?match.index+match[0].length:(heads[0]?heads[0].index+heads[0][0].length:-1);
+              if(pos>=0)generated.content=generated.content.slice(0,pos)+figure+generated.content.slice(pos);
+            }
+          }
+          return response({success:true,generated});
+        }
+        if(path==="/api/saas/blogger/status" && method==="GET") {
+          return response({connected:false,available:false,message:"Connect your own Blogger account will be enabled after per-user Google OAuth is completed."});
+        }
+        return response({error:"SaaS route not found."},404);
+      } catch(error) {
+        return response({error:"SaaS request failed.",message:error.message},500);
+      }
+    }
+
     if (!env.ADMIN_TOKEN) {
       return response({ error: "ADMIN_TOKEN is not configured" }, 503);
     }
