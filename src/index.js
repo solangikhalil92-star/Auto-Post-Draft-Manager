@@ -109,19 +109,6 @@ async function getResearchIdeas(blog, requestedHours = 10) {
   const errors = [];
   const isBollywood = niche.niche === "Bollywood and entertainment";
   const isUrduPoetry = niche.niche === "Urdu poetry and literature";
-  if (!isBollywood && !isUrduPoetry) {
-    return {
-      blog:{id:blog.id,name:blog.name,url:blog.url},
-      niche:niche.niche,
-      target_region:"Niche-only mode",
-      categories:"Bollywood News or Urdu Poetry only",
-      topics:[],
-      source_count:0,
-      strict_niche_filter:true,
-      message:"Topic research is restricted to Bollywood News and Urdu Poetry websites. Add/select a supported niche blog to fetch topics.",
-      errors:[]
-    };
-  }
   // Worldwide coverage: search the niche in major entertainment and Urdu-reading markets.
   // All feeds still pass the strict 5-hour publication timestamp filter below.
   const regions = [
@@ -189,6 +176,7 @@ async function getResearchIdeas(blog, requestedHours = 10) {
     if (batch.error) { errors.push(batch.error); continue; }
     for (const item of batch.items) {
       if (isBollywood && !entertainmentMatch.test(item.title)) continue;
+      if (isUrduPoetry && !/urdu|poetry|shayari|poet|ghazal|literature|book|mushaira/i.test(item.title)) continue;
       const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
       ideas.push({...item,category:batch.category,region:batch.region.name,age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours,trend_signal:"Recent niche news coverage",trend_score:Math.max(50,Math.round(90-ageHours*4)),trend_label:ageHours<=2?"Very recent":ageHours<=5?"Fresh topic":"Recent topic"});
     }
@@ -708,6 +696,13 @@ export default {
           if(existing) return response({error:"This website is already in your account."},409);
           const result=await env.DB.prepare("INSERT INTO blogs (name,url,created_at,owner_id) VALUES (?,?,?,?)").bind(clean(data.name,150),parsed.href,new Date().toISOString(),user.id).run();
           return response({success:true,id:result.meta.last_row_id},201);
+        }
+        if (path === "/api/saas/research/ideas" && method === "POST") {
+          const data=await request.json(),blogId=Number(data.blog_id);
+          if(!Number.isInteger(blogId)||blogId<1)return response({error:"Choose a valid website."},400);
+          const blog=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
+          if(!blog)return response({error:"Website not found in your account."},404);
+          return response({success:true,...await getResearchIdeas(blog)});
         }
         if (path === "/api/saas/research" && method === "GET") {
           const blogId=url.searchParams.get("blog_id");
