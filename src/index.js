@@ -293,14 +293,15 @@ async function createBloggerDraft(env, data) {
   }
   if (!mapping) throw new Error("This blog URL was not found in the connected Google account. Confirm the correct Google account owns it, then use Sync Blogger Blogs.");
   const labels = clean(data.category,180).split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
-  const res = await fetch("https://www.googleapis.com/blogger/v3/blogs/" + encodeURIComponent(mapping.blogger_blog_id) + "/posts/?isDraft=true",{
+  const publishNow = data.publish === true;
+  const res = await fetch("https://www.googleapis.com/blogger/v3/blogs/" + encodeURIComponent(mapping.blogger_blog_id) + "/posts/?isDraft=" + (publishNow ? "false" : "true"),{
     method:"POST",
     headers:{Authorization:"Bearer " + token,"Content-Type":"application/json"},
     body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),labels})
   });
   const result = await res.json();
-  if (!res.ok) throw new Error(result.error && result.error.message || "Blogger draft save failed.");
-  return {success:true,published:false,status:"draft",blogger_post_id:result.id,blogger_url:result.url || "",blog_name:blog.name};
+  if (!res.ok) throw new Error(result.error && result.error.message || (publishNow ? "Blogger publish failed." : "Blogger draft save failed."));
+  return {success:true,published:publishNow,status:publishNow?"published":"draft",blogger_post_id:result.id,blogger_url:result.url || "",blog_name:blog.name};
 }
 
 async function generateImageAssets(env, suggestions, articleContext = {}) {
