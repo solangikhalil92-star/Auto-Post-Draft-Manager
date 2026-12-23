@@ -101,7 +101,8 @@ async function fetchText(url) {
 
 async function getResearchIdeas(blog, requestedHours = 10) {
   const niche = nicheFor(blog);
-  const hours = Math.max(1, Math.min(10, Number(requestedHours) || 10));
+  // Strict freshness requirement: only topics published/trending within the last 5 hours.
+  const hours = 5;
   const now = Date.now();
   const cutoff = now - hours * 3600000;
   const ideas = [];
@@ -124,7 +125,7 @@ async function getResearchIdeas(blog, requestedHours = 10) {
   ] : niche.niche === "Urdu poetry and literature" ? [
     ["Urdu Poetry","Urdu poetry latest popular ghazal"],["Urdu Shayari","Urdu shayari mohabbat sad poetry"],["Urdu Poets","Urdu poets literary news works"],["Poetry & Literature","South Asian poetry literature books"]
   ] : niche.queries.slice(0,8).map(q=>[niche.category || "Website niche",q]);
-  const inWindow = item => item.publishedAt && item.publishedAt >= cutoff && item.publishedAt <= now + 300000;
+  const inWindow = item => item.publishedAt && item.publishedAt >= cutoff && item.publishedAt <= now;
   const entertainmentMatch = /bollywood|hindi cinema|hindi film|indian cinema|movie|movies|film|films|actor|actress|celebrity|celebrities|star|director|trailer|teaser|box office|ott|netflix|prime video|streaming|entertainment|filmfare|award|ranbir|alia|shah rukh|salman|deepika|ranveer|akshay|katrina|hrithik|aamir|kareena|kiara|prabhas|tollywood|kollywood/i;
 
   // Google Trends: scan multiple international regions, but only retain cinema/entertainment matches.
@@ -181,6 +182,8 @@ async function getResearchIdeas(blog, requestedHours = 10) {
     topics,
     source_count:categoryQueries.length*regions.length+regions.length,
     freshness_window_hours:hours,
+    strict_freshness_filter:true,
+    freshness_policy:"Only topics with a source publication timestamp within the latest 5 hours are accepted; older and future-dated topics are excluded. Untimestamped Google Trends feed items are excluded from strict freshness mode.",
     trend_method:"Google Trends RSS across multiple target countries plus niche-targeted Google News RSS; relevance, recency and cross-feed matches are ranking signals, not verified search-volume measurements.",
     freshness_rule:"Google News articles must have publication timestamps in the selected last 1–10 hours. Google Trends entries are current feed matches and may lack timestamps. Bollywood results are filtered to entertainment/cinema headlines.",
     sources:["Google Trends RSS · international niche filter","Google News RSS · niche-specific and multi-region"],
