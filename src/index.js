@@ -122,9 +122,24 @@ async function getResearchIdeas(blog, requestedHours = 10) {
       errors:[]
     };
   }
-  const regions = isBollywood
-    ? [{hl:"en-IN",gl:"IN",ceid:"IN:en",name:"India"},{hl:"en-US",gl:"US",ceid:"US:en",name:"United States"},{hl:"en-GB",gl:"GB",ceid:"GB:en",name:"United Kingdom"},{hl:"en-CA",gl:"CA",ceid:"CA:en",name:"Canada"},{hl:"en-AU",gl:"AU",ceid:"AU:en",name:"Australia"}]
-    : [{hl:niche.niche === "General news and current affairs" ? "en-PK":"en-PK",gl:"PK",ceid:"PK:en",name:"Pakistan"}];
+  // Worldwide coverage: search the niche in major entertainment and Urdu-reading markets.
+  // All feeds still pass the strict 5-hour publication timestamp filter below.
+  const regions = [
+    {hl:"en-IN",gl:"IN",ceid:"IN:en",name:"India"},
+    {hl:"en-US",gl:"US",ceid:"US:en",name:"United States"},
+    {hl:"en-GB",gl:"GB",ceid:"GB:en",name:"United Kingdom"},
+    {hl:"en-CA",gl:"CA",ceid:"CA:en",name:"Canada"},
+    {hl:"en-AU",gl:"AU",ceid:"AU:en",name:"Australia"},
+    {hl:"en-PK",gl:"PK",ceid:"PK:en",name:"Pakistan"},
+    {hl:"en-AE",gl:"AE",ceid:"AE:en",name:"United Arab Emirates"},
+    {hl:"en-BD",gl:"BD",ceid:"BD:en",name:"Bangladesh"},
+    {hl:"en-SG",gl:"SG",ceid:"SG:en",name:"Singapore"},
+    {hl:"en-MY",gl:"MY",ceid:"MY:en",name:"Malaysia"},
+    {hl:"en-ZA",gl:"ZA",ceid:"ZA:en",name:"South Africa"},
+    {hl:"en-NZ",gl:"NZ",ceid:"NZ:en",name:"New Zealand"},
+    {hl:"en-IE",gl:"IE",ceid:"IE:en",name:"Ireland"},
+    {hl:"en-PH",gl:"PH",ceid:"PH:en",name:"Philippines"}
+  ];
   const categoryQueries = isBollywood ? [
     ["Bollywood News","Bollywood latest news Hindi film industry"],
     ["Bollywood Celebrities","Bollywood actor actress celebrity news"],
@@ -199,16 +214,16 @@ async function getResearchIdeas(blog, requestedHours = 10) {
   return {
     blog:{id:blog.id,name:blog.name,url:blog.url},
     niche:niche.niche,
-    target_region:isBollywood?"Worldwide · India, US, UK, Canada, Australia":regions[0].name,
+    target_region:"Worldwide · 14 countries/markets",
     categories:niche.category,
     topics,
     source_count:categoryQueries.length*regions.length+regions.length,
     freshness_window_hours:hours,
     strict_freshness_filter:true,
     freshness_policy:"Only topics with a source publication timestamp within the latest 5 hours are accepted; older and future-dated topics are excluded. Untimestamped Google Trends feed items are excluded from strict freshness mode.",
-    trend_method:"Google Trends RSS across multiple target countries plus niche-targeted Google News RSS; relevance, recency and cross-feed matches are ranking signals, not verified search-volume measurements.",
+    trend_method:"Worldwide Google Trends RSS plus niche-targeted Google News RSS across 14 countries/markets; relevance, freshness and multi-region/source matches rank topics. Trend scores are signals, not verified search-volume measurements.",
     freshness_rule:"Google News articles must have publication timestamps in the selected last 1–10 hours. Google Trends entries are included only when their RSS publication timestamp is present and falls within the latest 5 hours. Bollywood results are filtered to entertainment/cinema headlines.",
-    sources:["Google Trends RSS · international niche filter","Google News RSS · niche-specific and multi-region"],
+    sources:["Google Trends RSS · 14 worldwide markets with strict timestamp and niche filters","Google News RSS · niche-specific searches across 14 worldwide markets"],
     errors
   };
 }
