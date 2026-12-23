@@ -357,9 +357,14 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
       const variants = data.result && Array.isArray(data.result.variants) ? data.result.variants : [];
       const publicUrl = variants.find(v=>v.startsWith("https://imagedelivery.net/")) || variants[0];
       if (!publicUrl || !publicUrl.startsWith("https://imagedelivery.net/")) throw new Error("Upload completed but Cloudflare returned no valid public image URL.");
-      const check = await fetch(publicUrl,{method:"HEAD"});
-      if (!check.ok) throw new Error("Cloudflare image delivery URL check returned HTTP " + check.status);
-      return {success:true,url:publicUrl,alt:item.alt || item.section_topic || articleContext.topic || "Article illustration",placement:item.placement || "",section_topic:item.section_topic || "",mime_type:mime,image_id:data.result.id};
+      // Do not HEAD-check Cloudflare delivery URLs: image delivery/custom variants can reject HEAD
+      // even when normal browser GET rendering works. Verify the URL shape and trust the Images API upload result.
+      let delivery;
+      try { delivery = new URL(publicUrl); } catch { throw new Error("Cloudflare Images returned a malformed delivery URL."); }
+      if (delivery.protocol !== "https:" || delivery.hostname !== "imagedelivery.net" || !delivery.pathname.split("/").filter(Boolean).length) {
+        throw new Error("Cloudflare Images returned an invalid public delivery URL.");
+      }
+      return {success:true,url:delivery.href,alt:item.alt || item.section_topic || articleContext.topic || "Article illustration",placement:item.placement || "",section_topic:item.section_topic || "",mime_type:mime,image_id:data.result.id};
     } catch (error) {
       return {success:false,error:error.message,alt:item.alt || "",placement:item.placement || ""};
     }
