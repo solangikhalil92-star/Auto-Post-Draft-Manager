@@ -543,7 +543,32 @@ async function generateArticle(env, blog, data) {
   };
 }
 
-export default {
+
+async function ensureSaaSAuthTables(env) {
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE COLLATE NOCASE,password_hash TEXT NOT NULL,password_salt TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TEXT NOT NULL,last_login_at TEXT)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
+ await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)").run();
+}
+function bytesToHex(bytes) { return Array.from(new Uint8Array(bytes)).map(x=>x.toString(16).padStart(2,"0")).join(""); }
+async function hashSessionToken(token) { return bytesToHex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))); }
+async function passwordDigest(password,salt) {
+ const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ return bytesToHex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:210000,hash:"SHA-256"},material,256));
+}
+async function createUserSession(env,userId) {
+ const token=bytesToHex(crypto.getRandomValues(new Uint8Array(32))),tokenHash=await hashSessionToken(token),now=new Date(),expires=new Date(now.getTime()+30*86400000).toISOString();
+ await env.DB.prepare("INSERT INTO user_sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)").bind(tokenHash,userId,expires,now.toISOString()).run();
+ return {token,expires_at:expires};
+}
+async function resolveUserSession(env,request) {
+ const header=request.headers.get("Authorization")||"",token=header.startsWith("Bearer ")?header.slice(7):"";
+ if(!token)return null;
+ const tokenHash=await hashSessionToken(token);
+ const row=await env.DB.prepare("SELECT users.id,users.email,users.role,user_sessions.expires_at FROM user_sessions JOIN users ON users.id=user_sessions.user_id WHERE user_sessions.token_hash=?").bind(tokenHash).first();
+ if(!row||Date.parse(row.expires_at)<=Date.now()){if(row)await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash=?").bind(tokenHash).run();return null;}
+ return row;
+}
+\nexport default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -607,6 +632,42 @@ export default {
 
     if (!env.DB) {
       return response({ error: "Database not configured" }, 503);
+    }
+
+
+    // Public SaaS authentication foundation. Existing content APIs remain admin-only
+    // until every query is migrated to enforce owner_id isolation.
+    if (path.startsWith("/api/auth/")) {
+      if (!env.DB) return response({error:"Database not configured"},503);
+      try {
+        await ensureSaaSAuthTables(env);
+        if (path === "/api/auth/signup" && method === "POST") {
+          const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
+          if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return response({error:"Enter a valid email address."},400);
+          if(password.length<10||password.length>128)return response({error:"Password must be 10–128 characters."},400);
+          if(await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first())return response({error:"An account with this email already exists."},409);
+          const id=crypto.randomUUID(),salt=bytesToHex(crypto.getRandomValues(new Uint8Array(16))),digest=await passwordDigest(password,salt);
+          await env.DB.prepare("INSERT INTO users (id,email,password_hash,password_salt,role,created_at) VALUES (?,?,?,?, 'user', ?)").bind(id,email,digest,salt,new Date().toISOString()).run();
+          return response({success:true,user:{id,email,role:"user"},...await createUserSession(env,id)},201);
+        }
+        if(path==="/api/auth/login"&&method==="POST"){
+          const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
+          const user=await env.DB.prepare("SELECT id,email,password_hash,password_salt,role FROM users WHERE email=?").bind(email).first();
+          if(!user||!password||await passwordDigest(password,user.password_salt)!==user.password_hash)return response({error:"Email or password is incorrect."},401);
+          await env.DB.prepare("UPDATE users SET last_login_at=? WHERE id=?").bind(new Date().toISOString(),user.id).run();
+          return response({success:true,user:{id:user.id,email:user.email,role:user.role},...await createUserSession(env,user.id)});
+        }
+        if(path==="/api/auth/me"&&method==="GET"){
+          const user=await resolveUserSession(env,request);
+          return user?response({authenticated:true,user:{id:user.id,email:user.email,role:user.role},expires_at:user.expires_at}):response({authenticated:false},401);
+        }
+        if(path==="/api/auth/logout"&&method==="POST"){
+          const h=request.headers.get("Authorization")||"",token=h.startsWith("Bearer ")?h.slice(7):"";
+          if(token)await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash=?").bind(await hashSessionToken(token)).run();
+          return response({success:true});
+        }
+        return response({error:"Authentication route not found"},404);
+      }catch(error){return response({error:"Authentication service error",message:error.message},500);}
     }
 
     if (!env.ADMIN_TOKEN) {
