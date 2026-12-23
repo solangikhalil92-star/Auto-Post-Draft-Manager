@@ -318,9 +318,11 @@ a{color:#79aaff;overflow-wrap:anywhere}
   <form id="blogForm">
    <label for="blogName">Blog Name</label>
    <input id="blogName" required placeholder="My Blogger Website">
-   <label for="blogUrl">Blog URL</label>
+   <label for="blogUrl">Blogger Website URL</label>
    <input id="blogUrl" type="url" required placeholder="https://example.blogspot.com/">
-   <button type="submit">Save Blog</button>
+   <label><input id="newBlogAutoPublish" type="checkbox" style="width:auto;margin-right:8px">Enable AI article auto-publish for this website</label>
+   <p class="muted">ON = generated articles publish live to Blogger. OFF = articles are saved as unpublished Blogger drafts. This is a per-site preference.</p>
+   <button type="submit">Add Blogger Website</button>
   </form>
  </div>
  <div class="card"><h3>Your Blogs</h3><div id="blogList">Loading blogs...</div></div>
@@ -425,8 +427,8 @@ a{color:#79aaff;overflow-wrap:anywhere}
 
  <div class="card">
   <h3>Publishing Safety</h3>
-  <p class="muted">Automatic publishing is disabled. Review and publish posts manually in Blogger.</p>
-  <div class="status success">AUTO_PUBLISH: FALSE — DRAFT ONLY</div>
+  <p class="muted">Auto-publishing is controlled per Blogger website when you add it. Keep it off to save drafts for manual review.</p>
+  <div class="status success">PER-SITE AUTO-PUBLISH: ON/OFF — Blogger only</div>
  </div>
 
  <div class="card">
@@ -449,8 +451,12 @@ const API = "https://auto-post-draft-manager.solangikhalil92.workers.dev";
 const SESSION_KEY = "apdm_session";
 const PREF_KEY = "apdm_content_settings";
 const QUALITY_KEY = "apdm_quality_settings";
+const BLOG_PUBLISH_KEY = "apdm_blog_auto_publish";
 
 const $ = id => document.getElementById(id);
+function blogPublishSettings(){try{return JSON.parse(localStorage.getItem(BLOG_PUBLISH_KEY)||"{}");}catch{return {};}}
+function blogAutoPublish(blogId){return blogPublishSettings()[String(blogId)]===true;}
+function setBlogAutoPublish(blogId,enabled){const settings=blogPublishSettings();settings[String(blogId)]=!!enabled;localStorage.setItem(BLOG_PUBLISH_KEY,JSON.stringify(settings));}
 
 let blogs = [];
 let drafts = [];
@@ -1329,10 +1335,10 @@ async function autoSaveGeneratedArticleToBlogger() {
    return;
   }
 
-  showMessage("generateMessage","Article generated. Creating an unpublished Blogger draft in the selected website...","success");
+  showMessage("generateMessage",blogAutoPublish(blogId)?"Article generated. Publishing live to the selected Blogger website...":"Article generated. Creating an unpublished Blogger draft in the selected website...","success");
   const saved = await api("/api/blogger/save-draft",{
    method:"POST",
-   body:{blog_id:blogId,title,content,category,publish:true}
+   body:{blog_id:blogId,title,content,category,publish:blogAutoPublish(blogId)}
   });
 
   try {
@@ -1702,14 +1708,9 @@ $("blogForm").addEventListener("submit", async e => {
    throw new Error("Invalid blog URL.");
   }
 
-  await api("/api/blogs", {
-   method:"POST",
-   body:{
-    name:$("blogName").value.trim(),
-    url
-   }
-  });
-
+  const name = $("blogName").value.trim();
+  const added = await api("/api/blogs", {method:"POST",body:{name,url}});
+  setBlogAutoPublish(added.id,$("newBlogAutoPublish").checked);
   $("blogForm").reset();
   await loadDashboard();
 
