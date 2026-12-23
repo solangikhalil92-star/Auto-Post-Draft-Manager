@@ -643,7 +643,7 @@ async function resolveUserSession(env,request) {
         await ensureSaaSAuthTables(env);
         if (path === "/api/auth/signup" && method === "POST") {
           const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
-          if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return response({error:"Enter a valid email address."},400);
+          if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return response({error:"Enter a valid email address."},400);
           if(password.length<10||password.length>128)return response({error:"Password must be 10–128 characters."},400);
           if(await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first())return response({error:"An account with this email already exists."},409);
           const id=crypto.randomUUID(),salt=bytesToHex(crypto.getRandomValues(new Uint8Array(16))),digest=await passwordDigest(password,salt);
