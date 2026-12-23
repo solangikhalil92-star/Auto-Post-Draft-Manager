@@ -349,7 +349,7 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
   const images = await Promise.all(list.map(async (item,index) => {
     try {
       const imageBrief = [
-        "Create one polished original digital drawing / editorial illustration, not a stock photo.",
+        "Create one polished original AI digital DRAWING / illustrated editorial poster, not a photograph or stock photo. Match this visual style: vivid professional semi-realistic cartoon portrait illustration, bold clean linework, smooth painterly shading, expressive recognizable subject, cinematic studio lighting, rich blue-and-gold color palette, dramatic film-set atmosphere, detailed background props, polished magazine-cover composition. Use this illustrated drawing style consistently for every article image, adapting the subject and scene to the exact topic and section.",
         "WEBSITE NICHE: " + clean(articleContext.niche || "Not specified",240) + ".",
         "EXACT ARTICLE TOPIC: " + clean(articleContext.topic || "Not specified",300) + ".",
         "ARTICLE TITLE: " + clean(articleContext.title || "",300) + ".",
@@ -360,7 +360,7 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
         "SECTION-SPECIFIC VISUAL BRIEF: " + clean(item.prompt || "",900) + ".",
         "NICHE VISUAL MATCH: For Bollywood articles, make the image unmistakably film-entertainment related and specific to the named movie, celebrity, trailer, event or article section; do not create generic news imagery. For Urdu poetry, create an appropriate literary/poetic scene that matches the exact verse, theme, emotion and section (such as calligraphy-free poetry book, ink pen, moonlit setting, symbolic romantic/sad imagery); never use Bollywood celebrity or unrelated news visuals.",
         "The illustration must visibly represent the exact article topic and this section, not merely the broad website niche. Use topic-recognizable subjects, objects, setting and visual details. Do not substitute a generic image, unrelated subject, or generic industry icon. If the topic names a specific real-world subject, depict that subject accurately without inventing identifying details.",
-        "Use a clear composition, professional colors, strong visual storytelling, and a polished editorial illustration style. No text, letters, logos, watermarks, borders, collages, or image grids."
+        "Use the same polished colorful digital-drawing style as a cinematic celebrity/film-set illustration: strong visual storytelling, bold outlines, smooth shading, professional lighting, and topic-specific scene details. Keep the image visually appealing and article-ready. No text, letters, logos, watermarks, borders, collages, or image grids."
       ].join("\\n");
       const output = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
         prompt:clean(imageBrief,1800),
