@@ -869,7 +869,7 @@ export default {
       }
 
       // Delete a saved post record from Manager only; never call Blogger delete.
-      const draftDeleteMatch = path.match(/^\\/api\\/drafts\\/(\\d+)$/);
+      const draftDeleteMatch = path.match(/^\/api\/drafts\/(\d+)$/);
       if (draftDeleteMatch && method === "DELETE") {
         const draftId = Number(draftDeleteMatch[1]);
         const result = await env.DB.prepare("DELETE FROM drafts WHERE id = ?").bind(draftId).run();
