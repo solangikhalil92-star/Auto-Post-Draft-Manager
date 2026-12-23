@@ -1303,19 +1303,19 @@ async function autoSaveGeneratedArticleToBlogger() {
   showMessage("generateMessage","Article generated. Creating an unpublished Blogger draft in the selected website...","success");
   const saved = await api("/api/blogger/save-draft",{
    method:"POST",
-   body:{blog_id:blogId,title,content,category}
+   body:{blog_id:blogId,title,content,category,publish:true}
   });
 
   try {
    await api("/api/drafts",{
     method:"POST",
-    body:{blog_id:blogId,title,keyword,category,description:$("draftDescription").value.trim(),content,status:"draft"}
+    body:{blog_id:blogId,title,keyword,category,description:$("draftDescription").value.trim(),content,status:saved.published?"published":"draft"}
    });
   } catch (dbError) {
    console.warn("Blogger draft created; manager database save failed:",dbError);
   }
 
-  showMessage("generateMessage","SUCCESS: Article automatically created as an UNPUBLISHED draft in "+(blogs.find(b=>Number(b.id)===blogId)?.name || "the selected Blogger website")+". Blogger post ID: "+(saved.blogger_post_id || "created")+". Review it in Blogger Posts → Drafts and publish manually when ready.","success");
+  showMessage("generateMessage","SUCCESS: Article automatically "+(saved.published?"PUBLISHED live on ":"created as an unpublished draft in ")+(blogs.find(b=>Number(b.id)===blogId)?.name || "the selected Blogger website")+". Blogger post ID: "+(saved.blogger_post_id || "created")+(saved.blogger_url?". Post URL: "+saved.blogger_url:""),"success");
   await loadDashboard();
  } catch (error) {
   showMessage("generateMessage","Article is in the pad, but automatic Blogger draft creation failed: "+error.message+". You can retry using Create New Blogger Post (Draft).");
@@ -1579,7 +1579,7 @@ async function loadDashboard() {
 
   showMessage(
    "dashboardMessage",
-   "Dashboard loaded. Publishing remains disabled.",
+   "Dashboard loaded. Blogger auto-publishing is ENABLED for newly generated articles.",
    "success"
   );
 
