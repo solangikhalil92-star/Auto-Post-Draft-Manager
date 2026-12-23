@@ -71,7 +71,7 @@ function buildArticleSchema(doc,title,description){
 async function copySchema(){
  const value=$("schemaPreview").value;
  if(!value){msg("genMsg","Generate an article first to create structured data.",true);return;}
- try{await navigator.clipboard.writeText('<script type="application/ld+json">\\n'+value+'\\n</script>');msg("genMsg","Structured data copied. Add it to the appropriate Blogger theme/template area and validate it before publishing.");}
+ try{await navigator.clipboard.writeText('<scr'+'ipt type="application/ld+json">\\n'+value+'\\n</scr'+'ipt>');msg("genMsg","Structured data copied. Add it to the appropriate Blogger theme/template area and validate it before publishing.");}
  catch(e){msg("genMsg","Clipboard access is unavailable in this browser. Select and copy the schema preview manually.",true);}
 }
 $("article").addEventListener("input",runSeoChecks);
