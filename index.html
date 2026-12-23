@@ -473,6 +473,34 @@ const QUALITY_IDS = [
  "bulletPoints","originalityCheck","factCheck","snippetOptimization"
 ];
 
+/* AUTO-CLEAR TEMPORARY RESEARCH MATERIALS AFTER 60 SECONDS */
+let researchCleanupTimer = null;
+let generatedMaterialCleanupTimer = null;
+function scheduleResearchCleanup() {
+ if (researchCleanupTimer) clearTimeout(researchCleanupTimer);
+ researchCleanupTimer = setTimeout(() => {
+  fetchedTopics = [];
+  research = [];
+  renderFetchedTopics();
+  renderResearch();
+  hideMessage("fetchResearchMessage");
+  const results = $("researchResults");
+  if (results) results.textContent = "Temporary topic research cleared after 1 minute. Fetch again when needed.";
+  const saved = $("researchList");
+  if (saved) saved.textContent = "Temporary research materials cleared after 1 minute.";
+ }, 60000);
+}
+function scheduleGeneratedMaterialsCleanup() {
+ if (generatedMaterialCleanupTimer) clearTimeout(generatedMaterialCleanupTimer);
+ generatedMaterialCleanupTimer = setTimeout(() => {
+  $("seoBrief").innerHTML = "SEO research notes automatically cleared after 1 minute.";
+  $("imageSuggestions").innerHTML = "Temporary image prompts and research materials cleared after 1 minute. The final article pad is preserved.";
+  $("imageSuggestions").dataset.items = "[]";
+  $("imageSuggestions").dataset.assets = "[]";
+  $("createMotionGifBtn").disabled = true;
+ }, 60000);
+}
+
 /* MESSAGES */
 function showMessage(id, message, type = "error") {
  const el = $(id);
@@ -836,6 +864,7 @@ $("fetchResearchBtn").addEventListener("click", async () => {
 
   fetchedTopics = getArray(result, "topics");
   renderFetchedTopics();
+  scheduleResearchCleanup();
 
   const errors = getArray(result, "errors");
   let message = fetchedTopics.length +
@@ -1438,6 +1467,7 @@ async function generateArticleNow() {
    generated.generated_images || result.generated_images || [],
    generated.image_generation_message || result.image_generation_message || ""
   );
+  scheduleGeneratedMaterialsCleanup();
 
   const successMessage = poetryMode
    ? "Complete topic-focused article generated in the single pad. Check English explanations, Urdu poetry blocks and whether actual image URLs are embedded before creating the Blogger draft."
