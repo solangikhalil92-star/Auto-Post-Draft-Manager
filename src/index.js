@@ -300,7 +300,11 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
   if (!env.CF_ACCOUNT_ID || !env.CF_IMAGES_TOKEN) {
     return {status:"not_configured",images:[],message:"Set CF_ACCOUNT_ID and CF_IMAGES_TOKEN to enable generated image files and public hosting."};
   }
+  if (!env.AI || typeof env.AI.run !== "function") {
+    return {status:"ai_binding_missing",images:[],message:"Workers AI binding AI is missing. Configure the AI binding in Cloudflare Worker settings."};
+  }
   const list = (Array.isArray(suggestions) ? suggestions : []).slice(0,4);
+  if (!list.length) return {status:"no_prompts",images:[],message:"Article generator returned no image prompts. Check image_suggestions in the generation response."};
   const images = await Promise.all(list.map(async (item,index) => {
     try {
       const imageBrief = [
@@ -326,20 +330,36 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
       else if (output && typeof output.image === "string") bytes = base64Bytes(output.image);
       else if (output instanceof Uint8Array) bytes = output;
       else throw new Error("Image model returned an unsupported format.");
+      // Flux commonly returns PNG bytes; detect signature instead of mislabeling them as JPEG.
+      let mime = "image/png";
+      let extension = ".png";
+      if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        mime = "image/jpeg";
+        extension = ".jpg";
+      } else if (!(bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
+        throw new Error("Workers AI image output is not a recognized PNG or JPEG file (bytes: " + bytes.length + ").");
+      }
       const form = new FormData();
-      form.append("file",new Blob([bytes],{type:"image/jpeg"}),"apdm-" + Date.now() + "-" + index + ".jpg");
+      form.append("file",new Blob([bytes],{type:mime}),"apdm-" + Date.now() + "-" + index + extension);
       form.append("metadata",JSON.stringify({alt:item.alt || "",source:"Auto Post Draft Manager"}));
       const upload = await fetch("https://api.cloudflare.com/client/v4/accounts/" + env.CF_ACCOUNT_ID + "/images/v1",{
         method:"POST",
         headers:{Authorization:"Bearer " + env.CF_IMAGES_TOKEN},
         body:form
       });
-      const data = await upload.json();
-      if (!upload.ok || !data.success) throw new Error(data.errors && data.errors[0] && data.errors[0].message || "Cloudflare Images upload failed.");
-      const variants = data.result && data.result.variants || [];
-      const publicUrl = variants.find(v=>/public/i.test(v)) || variants[0];
-      if (!publicUrl) throw new Error("No public delivery URL was returned.");
-      return {success:true,url:publicUrl,alt:item.alt || "",placement:item.placement || "",section_topic:item.section_topic || ""};
+      const rawUpload = await upload.text();
+      let data = {};
+      try { data = rawUpload ? JSON.parse(rawUpload) : {}; } catch {}
+      if (!upload.ok || !data.success) {
+        const detail = (data.errors || []).map(e => e.message || e.code).filter(Boolean).join("; ");
+        throw new Error("Cloudflare Images upload HTTP " + upload.status + ": " + (detail || rawUpload.slice(0,400) || "Upload failed."));
+      }
+      const variants = data.result && Array.isArray(data.result.variants) ? data.result.variants : [];
+      const publicUrl = variants.find(v=>v.startsWith("https://imagedelivery.net/")) || variants[0];
+      if (!publicUrl || !publicUrl.startsWith("https://imagedelivery.net/")) throw new Error("Upload completed but Cloudflare returned no valid public image URL.");
+      const check = await fetch(publicUrl,{method:"HEAD"});
+      if (!check.ok) throw new Error("Cloudflare image delivery URL check returned HTTP " + check.status);
+      return {success:true,url:publicUrl,alt:item.alt || item.section_topic || articleContext.topic || "Article illustration",placement:item.placement || "",section_topic:item.section_topic || "",mime_type:mime,image_id:data.result.id};
     } catch (error) {
       return {success:false,error:error.message,alt:item.alt || "",placement:item.placement || ""};
     }
@@ -714,6 +734,7 @@ export default {
           generated.generated_images = generatedAssets.images;
           generated.image_generation_status = generatedAssets.status;
           generated.image_generation_message = generatedAssets.message;
+          generated.image_generation_errors = generatedAssets.errors || generatedAssets.images.filter(x=>!x.success).map(x=>x.error);
           for (const asset of generatedAssets.images.filter(x=>x.success).reverse()) {
             const safeAlt = String(asset.alt || asset.section_topic || "Editorial image related to " + generated.keyword).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
             const safeUrl = String(asset.url || "").replace(/"/g,"&quot;").replace(/</g,"&lt;");
