@@ -404,6 +404,47 @@ async function generateImageAssets(env, suggestions, articleContext = {}) {
   return {status:images.some(x=>x.success)?"generated":"failed",images,message:images.filter(x=>x.success).length + " of " + images.length + " images generated."};
 }
 
+
+async function userBloggerAccessToken(env,userId) {
+  const auth=await env.DB.prepare("SELECT * FROM user_blogger_auth WHERE user_id=?").bind(userId).first();
+  if(!auth) throw new Error("Connect your own Blogger account first.");
+  const refresh=await decryptRefreshToken(auth.refresh_token_enc,env.TOKEN_ENCRYPTION_KEY);
+  const res=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:refresh,grant_type:"refresh_token"})});
+  const data=await res.json();
+  if(!res.ok||!data.access_token) throw new Error(data.error_description||data.error||"Google token refresh failed.");
+  return data.access_token;
+}
+async function syncUserBloggerMappings(env,userId,token) {
+  const local=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE owner_id=?").bind(userId).all();
+  const remote=await bloggerListBlogs(token);
+  const normalize=v=>String(v||"").replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/+$/,"").toLowerCase();
+  const mappings=[];
+  for(const blog of local.results||[]) {
+    const match=remote.find(item=>normalize(item.url)===normalize(blog.url));
+    if(!match) continue;
+    await env.DB.prepare("INSERT INTO user_blogger_blog_map (local_blog_id,user_id,blogger_blog_id,blogger_blog_url,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(local_blog_id) DO UPDATE SET user_id=excluded.user_id,blogger_blog_id=excluded.blogger_blog_id,blogger_blog_url=excluded.blogger_blog_url,updated_at=excluded.updated_at").bind(blog.id,userId,String(match.id),match.url||"",new Date().toISOString()).run();
+    mappings.push({local_blog_id:blog.id,blog_name:blog.name,blogger_blog_id:match.id,url:match.url});
+  }
+  return {mappings,remote_count:remote.length};
+}
+async function createUserBloggerDraft(env,userId,data) {
+  const blog=await env.DB.prepare("SELECT * FROM blogs WHERE id=? AND owner_id=?").bind(Number(data.blog_id),userId).first();
+  if(!blog) throw new Error("Website not found in your account.");
+  const token=await userBloggerAccessToken(env,userId);
+  let mapping=await env.DB.prepare("SELECT * FROM user_blogger_blog_map WHERE local_blog_id=? AND user_id=?").bind(blog.id,userId).first();
+  if(!mapping) {
+    await syncUserBloggerMappings(env,userId,token);
+    mapping=await env.DB.prepare("SELECT * FROM user_blogger_blog_map WHERE local_blog_id=? AND user_id=?").bind(blog.id,userId).first();
+  }
+  if(!mapping) throw new Error("This website was not found in the connected Google account. Check that this Google account owns the Blogger site, then sync again.");
+  const publishNow=data.publish===true;
+  const labels=clean(data.category,180).split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
+  const res=await fetch("https://www.googleapis.com/blogger/v3/blogs/"+encodeURIComponent(mapping.blogger_blog_id)+"/posts/?isDraft="+(publishNow?"false":"true"),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),labels})});
+  const result=await res.json();
+  if(!res.ok) throw new Error(result.error&&result.error.message||(publishNow?"Blogger publish failed.":"Blogger draft save failed."));
+  return {success:true,published:publishNow,status:publishNow?"published":"draft",blogger_post_id:result.id,blogger_url:result.url||"",blog_name:blog.name};
+}
+
 const AI_MODEL = "@cf/openai/gpt-oss-20b";
 
 function aiText(r) {
@@ -599,6 +640,29 @@ export default {
     }
 
 
+
+    if (path === "/oauth/user-blogger/callback" && method === "GET") {
+      try {
+        if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.TOKEN_ENCRYPTION_KEY) return new Response("Blogger OAuth setup is incomplete.",{status:503});
+        const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"";
+        const saved=await env.DB.prepare("SELECT state,user_id,created_at FROM user_blogger_oauth_state WHERE state=?").bind(state).first();
+        if(!saved||!code||Date.now()-Date.parse(saved.created_at)>15*60*1000) {
+          if(saved) await env.DB.prepare("DELETE FROM user_blogger_oauth_state WHERE state=?").bind(state).run();
+          return new Response("OAuth state is invalid or expired. Return to your dashboard and connect again.",{status:400});
+        }
+        await env.DB.prepare("DELETE FROM user_blogger_oauth_state WHERE state=?").bind(state).run();
+        const tokenRes=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:env.USER_BLOGGER_REDIRECT_URI||new URL(request.url).origin+"/oauth/user-blogger/callback",grant_type:"authorization_code"})});
+        const tokenData=await tokenRes.json();
+        if(!tokenRes.ok||!tokenData.refresh_token) return new Response("Google did not return a refresh token. Revoke this app's access and reconnect with consent.",{status:400});
+        const profileRes=await fetch("https://www.googleapis.com/oauth2/v2/userinfo",{headers:{Authorization:"Bearer "+tokenData.access_token}});
+        const profile=profileRes.ok?await profileRes.json():{};
+        const encrypted=await encryptRefreshToken(tokenData.refresh_token,env.TOKEN_ENCRYPTION_KEY);
+        await env.DB.prepare("INSERT INTO user_blogger_auth (user_id,email,refresh_token_enc,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,refresh_token_enc=excluded.refresh_token_enc,updated_at=excluded.updated_at").bind(saved.user_id,clean(profile.email,250),encrypted,new Date().toISOString()).run();
+        const target=env.DASHBOARD_URL||"https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html";
+        return Response.redirect(target+(target.includes("?")?"&":"?")+"blogger_connected=1",302);
+      } catch(error) { return new Response("Blogger OAuth error: "+error.message,{status:500}); }
+    }
+
     if (path === "/oauth/google/callback" && method === "GET") {
       try {
         if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
@@ -766,7 +830,33 @@ export default {
           return response({success:true,generated});
         }
         if(path==="/api/saas/blogger/status" && method==="GET") {
-          return response({connected:false,available:false,message:"Connect your own Blogger account will be enabled after per-user Google OAuth is completed."});
+          const auth=await env.DB.prepare("SELECT email,updated_at FROM user_blogger_auth WHERE user_id=?").bind(user.id).first();
+          return response({connected:!!auth,available:true,email:auth?.email||"",updated_at:auth?.updated_at||null});
+        }
+        if(path==="/api/saas/blogger/connect" && method==="POST") {
+          if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.TOKEN_ENCRYPTION_KEY) return response({error:"Blogger OAuth is not configured by the service administrator yet."},503);
+          const state=bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+          await env.DB.prepare("INSERT INTO user_blogger_oauth_state (state,user_id,created_at) VALUES (?,?,?)").bind(state,user.id,new Date().toISOString()).run();
+          const redirect=env.USER_BLOGGER_REDIRECT_URI||new URL(request.url).origin+"/oauth/user-blogger/callback";
+          const authUrl=new URL("https://accounts.google.com/o/oauth2/v2/auth");
+          authUrl.searchParams.set("client_id",env.GOOGLE_CLIENT_ID);
+          authUrl.searchParams.set("redirect_uri",redirect);
+          authUrl.searchParams.set("response_type","code");
+          authUrl.searchParams.set("scope","https://www.googleapis.com/auth/blogger https://www.googleapis.com/auth/userinfo.email");
+          authUrl.searchParams.set("access_type","offline");
+          authUrl.searchParams.set("prompt","consent");
+          authUrl.searchParams.set("include_granted_scopes","true");
+          authUrl.searchParams.set("state",state);
+          return response({authorization_url:authUrl.toString()});
+        }
+        if(path==="/api/saas/blogger/sync" && method==="POST") {
+          const token=await userBloggerAccessToken(env,user.id);
+          return response({success:true,...await syncUserBloggerMappings(env,user.id,token)});
+        }
+        if(path==="/api/saas/blogger/draft" && method==="POST") {
+          const data=await request.json();
+          if(!clean(data.title,300)||!String(data.content||"").trim()) return response({error:"Article title and content are required."},400);
+          return response(await createUserBloggerDraft(env,user.id,data));
         }
         return response({error:"SaaS route not found."},404);
       } catch(error) {
