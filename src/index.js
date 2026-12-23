@@ -738,7 +738,7 @@ export default {
             for(const asset of assets.images.filter(x=>x.success).reverse()) {
               const esc=v=>String(v||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
               const figure='<figure><img src="'+esc(asset.url)+'" alt="'+esc(asset.alt)+'" loading="lazy" style="width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>'+esc(asset.alt)+'</figcaption></figure>';
-              const heads=[...generated.content.matchAll(/<h2\\b[^>]*>[\\s\\S]*?<\\/h2>/gi)];
+              const heads=[...generated.content.matchAll(/<h2\b[^>]*>[\s\S]*?<\/h2>/gi)];
               const target=String(asset.section_topic||"").toLowerCase();
               const match=heads.find(h=>target&&h[0].toLowerCase().includes(target));
               const pos=match?match.index+match[0].length:(heads[0]?heads[0].index+heads[0][0].length:-1);
