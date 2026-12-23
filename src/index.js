@@ -320,7 +320,7 @@ async function createBloggerDraft(env, data) {
   const res = await fetch("https://www.googleapis.com/blogger/v3/blogs/" + encodeURIComponent(mapping.blogger_blog_id) + "/posts/?isDraft=" + (publishNow ? "false" : "true"),{
     method:"POST",
     headers:{Authorization:"Bearer " + token,"Content-Type":"application/json"},
-    body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),labels})
+    body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),customMetaData:clean(data.description,160),labels})
   });
   const result = await res.json();
   if (!res.ok) throw new Error(result.error && result.error.message || (publishNow ? "Blogger publish failed." : "Blogger draft save failed."));
