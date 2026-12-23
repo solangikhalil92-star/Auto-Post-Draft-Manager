@@ -155,6 +155,8 @@ async function getResearchIdeas(blog, requestedHours = 10) {
     if (batch.error) { errors.push(batch.error); continue; }
     for (const item of batch.items) {
       if (!inWindow(item)) continue;
+      // For unclassified sites, rely on niche-targeted Google News queries rather than broad trends.
+      if (!isBollywood && !isUrduPoetry) continue;
       if (isBollywood && !entertainmentMatch.test(item.title)) continue;
       if (!isBollywood && niche.niche === "General news and current affairs" && !/pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i.test(item.title)) continue;
       if (!isBollywood && niche.niche === "Urdu poetry and literature" && !/urdu|poetry|shayari|poet|ghazal|literature|book/i.test(item.title)) continue;
@@ -694,6 +696,8 @@ export default {
           const parsed=new URL(data.url);
           const existing=await env.DB.prepare("SELECT id FROM blogs WHERE owner_id=? AND url=?").bind(user.id,parsed.href).first();
           if(existing) return response({error:"This website is already in your account."},409);
+          const legacyUnique=await env.DB.prepare("SELECT owner_id FROM blogs WHERE url=? LIMIT 1").bind(parsed.href).first();
+          if(legacyUnique && legacyUnique.owner_id!==user.id) return response({error:"This website URL is already registered in the current database. A database upgrade is required before another account can add the same URL."},409);
           const result=await env.DB.prepare("INSERT INTO blogs (name,url,created_at,owner_id) VALUES (?,?,?,?)").bind(clean(data.name,150),parsed.href,new Date().toISOString(),user.id).run();
           return response({success:true,id:result.meta.last_row_id},201);
         }
@@ -766,7 +770,8 @@ export default {
         }
         return response({error:"SaaS route not found."},404);
       } catch(error) {
-        return response({error:"SaaS request failed.",message:error.message},500);
+        if(/UNIQUE constraint failed: users\.email/i.test(String(error.message||""))) return response({error:"An account with this email already exists."},409);
+        return response({error:"SaaS request failed. Please try again."},500);
       }
     }
 
