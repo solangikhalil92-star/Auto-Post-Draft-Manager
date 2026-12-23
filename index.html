@@ -722,6 +722,7 @@ function renderDrafts() {
    </div>
    <p>${escapeHTML(String(d.content || "").replace(/<[^>]*>/g, " ").slice(0,220))}</p>
    <span class="muted">Status: ${escapeHTML(d.status || "draft")}</span>
+   <div style="margin-top:10px"><button type="button" class="secondary" data-delete-draft="${escapeHTML(d.id)}">Delete from Dashboard</button></div>
   </div>
  `).join("") : "<p class='muted'>No saved drafts yet.</p>";
 
@@ -729,11 +730,28 @@ function renderDrafts() {
   ? drafts.slice(0,5).map(d => `
     <div class="item">
      <strong>${escapeHTML(d.title || "Untitled draft")}</strong>
-     <span class="muted">Draft</span>
+     <span class="muted">Saved in Manager</span>
+     <div style="margin-top:8px"><button type="button" class="secondary" data-delete-draft="${escapeHTML(d.id)}">Delete from Dashboard</button></div>
     </div>
    `).join("")
   : "No drafts available.";
 }
+
+document.addEventListener("click", async event => {
+ const button = event.target.closest("[data-delete-draft]");
+ if (!button) return;
+ const draftId = button.getAttribute("data-delete-draft");
+ if (!draftId || !confirm("Delete this post record from Auto Post Draft Manager only? The Blogger post will NOT be deleted.")) return;
+ button.disabled = true; button.textContent = "Deleting...";
+ try {
+  await api("/api/drafts/" + encodeURIComponent(draftId), {method:"DELETE"});
+  await loadDashboard();
+  showMessage("dashboardMessage","Post record deleted from dashboard only. Blogger post remains untouched.","success");
+ } catch (error) {
+  button.disabled = false; button.textContent = "Delete from Dashboard";
+  showMessage("dashboardMessage","Delete failed: " + error.message);
+ }
+});
 
 function renderResearch() {
  $("researchCount").textContent = research.length;
