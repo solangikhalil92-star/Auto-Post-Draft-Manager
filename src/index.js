@@ -439,7 +439,7 @@ async function createUserBloggerDraft(env,userId,data) {
   if(!mapping) throw new Error("This website was not found in the connected Google account. Check that this Google account owns the Blogger site, then sync again.");
   const publishNow=data.publish===true;
   const labels=clean(data.category,180).split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
-  const res=await fetch("https://www.googleapis.com/blogger/v3/blogs/"+encodeURIComponent(mapping.blogger_blog_id)+"/posts/?isDraft="+(publishNow?"false":"true"),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),labels})});
+  const res=await fetch("https://www.googleapis.com/blogger/v3/blogs/"+encodeURIComponent(mapping.blogger_blog_id)+"/posts/?isDraft="+(publishNow?"false":"true"),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({kind:"blogger#post",title:clean(data.title,300),content:safeArticleHTML(data.content),customMetaData:clean(data.description,160),labels})});
   const result=await res.json();
   if(!res.ok) throw new Error(result.error&&result.error.message||(publishNow?"Blogger publish failed.":"Blogger draft save failed."));
   return {success:true,published:publishNow,status:publishNow?"published":"draft",blogger_post_id:result.id,blogger_url:result.url||"",blog_name:blog.name};
