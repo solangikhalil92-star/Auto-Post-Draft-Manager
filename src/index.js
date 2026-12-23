@@ -134,10 +134,14 @@ async function getResearchIdeas(blog, requestedHours = 10) {
       const xml = await fetchText("https://trends.google.com/trending/rss?geo=" + region.gl);
       const trends = rssItems(xml,"Google Trends · " + region.name,30);
       for (const item of trends) {
+        // Strict mode: Google Trends RSS often omits publication timestamps.
+        // Untimestamped items cannot prove they are inside the 5-hour window, so reject them.
+        if (!inWindow(item)) continue;
         if (isBollywood && !entertainmentMatch.test(item.title)) continue;
         if (!isBollywood && niche.niche === "General news and current affairs" && !/pakistan|pakistani|world|news|government|politic|cricket|economy|technology|ai/i.test(item.title)) continue;
         if (!isBollywood && niche.niche === "Urdu poetry and literature" && !/urdu|poetry|shayari|poet|ghazal|literature|book/i.test(item.title)) continue;
-        ideas.push({...item,category:"Google Trends · niche match",region:region.name,trend_signal:"Google Trends RSS",trend_score:100,trend_label:"Trending search",age_hours:null,freshness_window_hours:hours});
+        const ageHours = Math.max(0,(now-item.publishedAt)/3600000);
+        ideas.push({...item,category:"Google Trends · niche match",region:region.name,trend_signal:"Google Trends RSS · timestamp verified",trend_score:100,trend_label:"Trending search",age_hours:Math.round(ageHours*10)/10,freshness_window_hours:hours});
       }
     } catch(e) { errors.push("Google Trends " + region.name + ": " + e.message); }
   }
@@ -185,7 +189,7 @@ async function getResearchIdeas(blog, requestedHours = 10) {
     strict_freshness_filter:true,
     freshness_policy:"Only topics with a source publication timestamp within the latest 5 hours are accepted; older and future-dated topics are excluded. Untimestamped Google Trends feed items are excluded from strict freshness mode.",
     trend_method:"Google Trends RSS across multiple target countries plus niche-targeted Google News RSS; relevance, recency and cross-feed matches are ranking signals, not verified search-volume measurements.",
-    freshness_rule:"Google News articles must have publication timestamps in the selected last 1–10 hours. Google Trends entries are current feed matches and may lack timestamps. Bollywood results are filtered to entertainment/cinema headlines.",
+    freshness_rule:"Google News articles must have publication timestamps in the selected last 1–10 hours. Google Trends entries are included only when their RSS publication timestamp is present and falls within the latest 5 hours. Bollywood results are filtered to entertainment/cinema headlines.",
     sources:["Google Trends RSS · international niche filter","Google News RSS · niche-specific and multi-region"],
     errors
   };
