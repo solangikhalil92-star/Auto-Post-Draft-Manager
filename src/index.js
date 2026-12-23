@@ -868,6 +868,19 @@ export default {
         }, 201);
       }
 
+      // Delete a saved post record from Manager only; never call Blogger delete.
+      const draftDeleteMatch = path.match(/^\\/api\\/drafts\\/(\\d+)$/);
+      if (draftDeleteMatch && method === "DELETE") {
+        const draftId = Number(draftDeleteMatch[1]);
+        const result = await env.DB.prepare("DELETE FROM drafts WHERE id = ?").bind(draftId).run();
+        return response({
+          success: true,
+          deleted: Number(result.meta.changes || 0) > 0,
+          scope: "manager_database_only",
+          bloggerPostDeleted: false
+        });
+      }
+
       // Publishing is permanently disabled in this version.
       if (path.includes("publish")) {
         return response({
