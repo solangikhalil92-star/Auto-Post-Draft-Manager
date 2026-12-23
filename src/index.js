@@ -29,7 +29,7 @@ function decodeXML(value) {
 }
 
 function rssItems(xml, source, limit = 12) {
-  const items = [], matches = xml.match(/<item\\b[\\s\\S]*?<\\/item>/gi) || [];
+  const items = [], matches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
   for (const item of matches.slice(0,limit)) {
     const get = tag => { const m=item.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`,"i")); return m?decodeXML(m[1]).replace(/<[^>]*>/g,"").trim():""; };
     const title=get("title"),link=get("link"),pubDate=get("pubDate"),publishedAt=pubDate?Date.parse(pubDate):null;
