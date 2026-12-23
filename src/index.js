@@ -101,14 +101,25 @@ async function fetchText(url) {
 
 async function getResearchIdeas(blog, requestedHours = 10) {
   const niche=nicheFor(blog),hours=Math.max(1,Math.min(10,Number(requestedHours)||10)),cutoff=Date.now()-hours*3600000,ideas=[],errors=[];
-  const categories=[
-    ["World & breaking news","breaking news world global events"],["Technology & AI","technology artificial intelligence AI latest"],
-    ["Business & economy","global business economy markets finance"],["Politics & government","world politics elections government"],
-    ["Science & space","science space NASA discoveries"],["Sports","international sports football cricket basketball"],
-    ["Entertainment & celebrities","entertainment celebrity film music TV"],["Gaming & esports","gaming esports video games"],
-    ["Social & viral internet","viral social media internet memes creators"],["Health & lifestyle","health lifestyle wellness research"],
-    ["Climate & environment","climate environment weather sustainability"],["Travel & culture","travel culture festivals global"]
-  ];
+  const categories = niche.niche === "Bollywood and entertainment"
+    ? [
+        ["Bollywood Breaking News","Bollywood latest breaking news film industry"],
+        ["Bollywood Celebrities","Bollywood actors actresses celebrity news interviews"],
+        ["Upcoming Bollywood Movies","upcoming Bollywood Hindi movies release date cast"],
+        ["Movie Trailers & Teasers","Bollywood movie trailer teaser announcement"],
+        ["OTT Releases","Hindi Bollywood OTT releases Netflix Prime Video JioHotstar"],
+        ["Box Office","Bollywood box office collection opening weekend movie"],
+        ["Movie Reviews & Story","Bollywood Hindi movie review story cast"],
+        ["Celebrity Events & Viral News","Bollywood celebrity viral social media awards fashion"]
+      ]
+    : [
+        ["World & breaking news","breaking news world global events"],["Technology & AI","technology artificial intelligence AI latest"],
+        ["Business & economy","global business economy markets finance"],["Politics & government","world politics elections government"],
+        ["Science & space","science space NASA discoveries"],["Sports","international sports football cricket basketball"],
+        ["Entertainment & celebrities","entertainment celebrity film music TV"],["Gaming & esports","gaming esports video games"],
+        ["Social & viral internet","viral social media internet memes creators"],["Health & lifestyle","health lifestyle wellness research"],
+        ["Climate & environment","climate environment weather sustainability"],["Travel & culture","travel culture festivals global"]
+      ];
   for(const [category,query] of categories) try {
     const url="https://news.google.com/rss/search?q="+encodeURIComponent(query)+"&hl=en-US&gl=US&ceid=US:en";
     ideas.push(...rssItems(await fetchText(url),"Google News · "+category,15).filter(x=>x.publishedAt&&x.publishedAt>=cutoff&&x.publishedAt<=Date.now()+300000)
@@ -120,10 +131,10 @@ async function getResearchIdeas(blog, requestedHours = 10) {
       .map(x=>({...x,category:niche.niche,region:"Niche",age_hours:Math.round((Date.now()-x.publishedAt)/360000)/10,freshness_window_hours:hours})));
   } catch(e){errors.push("Niche news: "+e.message);}
   const unique=new Map(); for(const item of ideas){const k=item.title.toLowerCase().trim();if(k&&!unique.has(k))unique.set(k,item);}
-  return {blog:{id:blog.id,name:blog.name,url:blog.url},niche:niche.niche,categories:"Worldwide: world news, technology, AI, business, economy, politics, science, space, sports, entertainment, celebrities, gaming, viral internet, health, climate, travel and culture",
+  return {blog:{id:blog.id,name:blog.name,url:blog.url},niche:niche.niche,categories:niche.niche === "Bollywood and entertainment" ? "Bollywood: breaking news, celebrities, upcoming movies, trailers, OTT, box office, reviews, viral entertainment" : "Worldwide news and selected website niche",
     topics:Array.from(unique.values()).sort((a,b)=>b.publishedAt-a.publishedAt).slice(0,100),source_count:categories.length+1,freshness_window_hours:hours,
     freshness_rule:"Publication timestamp in selected last 1–10 hours; timestamp is a freshness proxy, not proof the topic began trending then.",
-    sources:["Google News RSS worldwide category searches","Google News RSS selected blog niche"],errors};
+    sources:niche.niche === "Bollywood and entertainment" ? ["Google News RSS Bollywood-specific category searches","Google News RSS Bollywood niche search"] : ["Google News RSS worldwide category searches","Google News RSS selected blog niche"],errors};
 }
 
 function safeArticleHTML(value) {
