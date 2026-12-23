@@ -488,7 +488,7 @@ async function generateArticle(env, blog, data) {
   catch { brief = {search_intent:"Informational",primary_question:keyword,direct_answer:"",secondary_keywords:[],related_topics:[],entities:[],related_questions:[],outline:[],content_gaps:[],unique_value_angle:"Answer the reader's question with practical detail.",factual_cautions:["Verify current facts before publishing."]}; }
 
   const prompt = [
-    "Write an original, genuinely useful article in " + (poetry ? "English" : clean(data.language || "English",40)) + ".",
+    "Write an original, genuinely useful article in " + clean(data.language || "English",40) + ".",
     "Return ONLY valid JSON with title, keyword, category, description, content, image_suggestions.",
     "STRICT TOPIC LOCK / NO TOPIC DRIFT: The PRIMARY topic is exactly: " + keyword + ". This exact topic is the article subject, not just a keyword hint. Stay on it from title and H1 through every H2/H3, paragraph, list, image and FAQ. Do not broaden into a different topic, adjacent person/product, general category, unrelated news, or generic filler. The title and first H1 must clearly state this topic. The opening paragraph must answer the question about this exact topic. Every section must directly explain a relevant part of this exact topic; remove sections that do not. If a working title is supplied, use it only if it accurately matches the primary topic: " + clean(data.title || "",300) + ".",
     "STRICT NICHE MATCH: Website niche is " + niche.niche + ". Bollywood sites must produce only Bollywood/Hindi film industry news, stars, actors, films, trailers, OTT, reviews, awards or box-office content that directly matches the chosen topic. Urdu poetry sites must produce only Urdu poetry/Shayari/literary content directly matching the chosen topic, with accurate Urdu verses/poet context and explanations; never drift into general news or Bollywood. The entire article, title, category, FAQs and all image concepts must fit both the selected topic and this website niche.",
@@ -548,7 +548,24 @@ async function ensureSaaSAuthTables(env) {
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE COLLATE NOCASE,password_hash TEXT NOT NULL,password_salt TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TEXT NOT NULL,last_login_at TEXT)").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_rate_limits (bucket_key TEXT PRIMARY KEY,window_started_at TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)").run();
 }
+async function consumeAuthRateLimit(env,request,email,action) {
+ const now=new Date(),nowIso=now.toISOString(),cutoff=new Date(now.getTime()-15*60*1000).toISOString();
+ const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+ const keys=[action+":ip:"+await hashSessionToken(ip)];
+ if(email) keys.push(action+":email:"+await hashSessionToken(email));
+ let allowed=true;
+ for(const key of keys) {
+  await env.DB.prepare("INSERT INTO auth_rate_limits (bucket_key,window_started_at,attempts) VALUES (?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET attempts=CASE WHEN auth_rate_limits.window_started_at < ? THEN 1 ELSE auth_rate_limits.attempts+1 END,window_started_at=CASE WHEN auth_rate_limits.window_started_at < ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END")
+   .bind(key,nowIso,cutoff,cutoff).run();
+  const row=await env.DB.prepare("SELECT attempts FROM auth_rate_limits WHERE bucket_key=?").bind(key).first();
+  if(Number(row?.attempts||0)>8) allowed=false;
+ }
+ await env.DB.prepare("DELETE FROM auth_rate_limits WHERE window_started_at < ?").bind(new Date(now.getTime()-48*60*60*1000).toISOString()).run();
+ return allowed;
+}
+
 function bytesToHex(bytes) { return Array.from(new Uint8Array(bytes)).map(x=>x.toString(16).padStart(2,"0")).join(""); }
 async function hashSessionToken(token) { return bytesToHex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))); }
 async function passwordDigest(password,salt) {
@@ -646,6 +663,7 @@ export default {
           const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
           if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return response({error:"Enter a valid email address."},400);
           if(password.length<10||password.length>128)return response({error:"Password must be 10–128 characters."},400);
+          if(!await consumeAuthRateLimit(env,request,email,"signup"))return response({error:"Too many signup attempts. Please wait 15 minutes and try again."},429);
           if(await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first())return response({error:"An account with this email already exists."},409);
           const id=crypto.randomUUID(),salt=bytesToHex(crypto.getRandomValues(new Uint8Array(16))),digest=await passwordDigest(password,salt);
           await env.DB.prepare("INSERT INTO users (id,email,password_hash,password_salt,role,created_at) VALUES (?,?,?,?, 'user', ?)").bind(id,email,digest,salt,new Date().toISOString()).run();
@@ -653,6 +671,7 @@ export default {
         }
         if(path==="/api/auth/login"&&method==="POST"){
           const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
+          if(!await consumeAuthRateLimit(env,request,email,"login"))return response({error:"Too many login attempts. Please wait 15 minutes and try again."},429);
           const user=await env.DB.prepare("SELECT id,email,password_hash,password_salt,role FROM users WHERE email=?").bind(email).first();
           if(!user||!password||await passwordDigest(password,user.password_salt)!==user.password_hash)return response({error:"Email or password is incorrect."},401);
           await env.DB.prepare("UPDATE users SET last_login_at=? WHERE id=?").bind(new Date().toISOString(),user.id).run();
@@ -668,7 +687,7 @@ export default {
           return response({success:true});
         }
         return response({error:"Authentication route not found"},404);
-      }catch(error){return response({error:"Authentication service error",message:error.message},500);}
+      }catch(error){return response({error:"Authentication service error. Please try again."},500);}
     }
 
 
