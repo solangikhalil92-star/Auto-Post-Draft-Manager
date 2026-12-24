@@ -633,7 +633,9 @@ export default {
     }
 
 
-    if (path === "/oauth/google/login/callback" && method === "GET") return handleGoogleLoginCallback(request,env);\n\n    if (path === "/oauth/google/callback" && method === "GET") {
+    if (path === "/oauth/google/login/callback" && method === "GET") return handleGoogleLoginCallback(request,env);
+
+    if (path === "/oauth/google/callback" && method === "GET") {
       try {
         if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
           return new Response("OAuth setup incomplete. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY.",{status:503});
