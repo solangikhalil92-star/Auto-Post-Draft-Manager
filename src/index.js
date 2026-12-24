@@ -258,8 +258,8 @@ async function decryptRefreshToken(value, secret) {
   const clear = await crypto.subtle.decrypt({name:"AES-GCM",iv:all.slice(0,12)},key,all.slice(12));
   return new TextDecoder().decode(clear);
 }
-function googleClientId(env) { return googleClientId(env) || env.BLOGGER_CLIENT_ID || ""; }
-function googleClientSecret(env) { return googleClientSecret(env) || env.BLOGGER_CLIENT_SECRET || ""; }
+function googleClientId(env) { return env.GOOGLE_CLIENT_ID || env.BLOGGER_CLIENT_ID || ""; }
+function googleClientSecret(env) { return env.GOOGLE_CLIENT_SECRET || env.BLOGGER_CLIENT_SECRET || ""; }
 function googleRedirectUri(request, env) {
   return env.GOOGLE_REDIRECT_URI || new URL(request.url).origin + "/oauth/google/callback";
 }
