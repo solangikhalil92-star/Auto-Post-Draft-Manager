@@ -534,6 +534,40 @@ async function generateArticle(env, blog, data) {
 }
 
 
+
+function googleLoginRedirectUri(request,env){return env.GOOGLE_LOGIN_REDIRECT_URI||new URL(request.url).origin+"/oauth/google/login/callback"}
+function googleLoginDashboardUrl(env){return env.GOOGLE_LOGIN_DASHBOARD_URL||"https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html"}
+function googleRandomToken(n=32){return bytesToHex(crypto.getRandomValues(new Uint8Array(n)))}
+async function ensureGoogleLoginSchema(env){
+ const info=await env.DB.prepare("PRAGMA table_info(users)").all();
+ if(!(info.results||[]).some(c=>c.name==="google_sub"))await env.DB.prepare("ALTER TABLE users ADD COLUMN google_sub TEXT").run();
+ await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS google_login_states (state_hash TEXT PRIMARY KEY,created_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS google_login_codes (code_hash TEXT PRIMARY KEY,google_sub TEXT NOT NULL,email TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+}
+function googleLoginRedirect(url,clear=false){const h=new Headers({Location:url,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});if(clear)h.append("Set-Cookie","apdm_google_state=; Path=/oauth/google/login/callback; Max-Age=0; Secure; HttpOnly; SameSite=Lax");return new Response(null,{status:302,headers:h})}
+function googleLoginErrorRedirect(env,reason){const u=new URL(googleLoginDashboardUrl(env));u.searchParams.set("google_error",reason);return googleLoginRedirect(u.toString(),true)}
+async function handleGoogleLoginCallback(request,env){
+ try{
+  if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET)return googleLoginErrorRedirect(env,"setup_incomplete");
+  await ensureSaaSAuthTables(env);await ensureGoogleLoginSchema(env);
+  const u=new URL(request.url),state=u.searchParams.get("state")||"",code=u.searchParams.get("code")||"";
+  const c=(request.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("apdm_google_state=")),browserState=c?c.slice(18):"";
+  if(!state||!code||!browserState||state!==browserState)return googleLoginErrorRedirect(env,"state_mismatch");
+  const saved=await env.DB.prepare("DELETE FROM google_login_states WHERE state_hash=? RETURNING created_at").bind(await hashSessionToken(state)).first();
+  const age=saved?Date.now()-Date.parse(saved.created_at):Infinity;
+  if(!saved||!Number.isFinite(age)||age<0||age>600000)return googleLoginErrorRedirect(env,"state_expired");
+  const tr=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:googleLoginRedirectUri(request,env),grant_type:"authorization_code"})});
+  const td=await tr.json();if(!tr.ok||!td.access_token)return googleLoginErrorRedirect(env,"token_exchange_failed");
+  const pr=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+td.access_token}});
+  if(!pr.ok)return googleLoginErrorRedirect(env,"profile_lookup_failed");
+  const p=await pr.json(),email=clean(p.email,254).toLowerCase(),sub=clean(p.sub,255);
+  if(!sub||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||p.email_verified!==true)return googleLoginErrorRedirect(env,"verified_email_required");
+  const ticket=googleRandomToken();await env.DB.prepare("INSERT INTO google_login_codes (code_hash,google_sub,email,created_at) VALUES (?,?,?,?)").bind(await hashSessionToken(ticket),sub,email,new Date().toISOString()).run();
+  const target=new URL(googleLoginDashboardUrl(env));target.searchParams.set("google_code",ticket);return googleLoginRedirect(target.toString(),true);
+ }catch(e){return googleLoginErrorRedirect(env,"authorization_failed")}
+}
+
 async function ensureSaaSAuthTables(env) {
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE COLLATE NOCASE,password_hash TEXT NOT NULL,password_salt TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TEXT NOT NULL,last_login_at TEXT)").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
@@ -599,6 +633,8 @@ export default {
     }
 
 
+    if (path === "/oauth/google/login/callback" && method === "GET") return handleGoogleLoginCallback(request,env);
+
     if (path === "/oauth/google/callback" && method === "GET") {
       try {
         if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
@@ -649,6 +685,29 @@ export default {
       if (!env.DB) return response({error:"Database not configured"},503);
       try {
         await ensureSaaSAuthTables(env);
+
+        if(path==="/api/auth/google/start"&&method==="GET"){
+          if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET)return response({error:"Google sign-in is not configured."},503);
+          await ensureGoogleLoginSchema(env);
+          const state=googleRandomToken();await env.DB.prepare("INSERT INTO google_login_states (state_hash,created_at) VALUES (?,?)").bind(await hashSessionToken(state),new Date().toISOString()).run();
+          const g=new URL("https://accounts.google.com/o/oauth2/v2/auth");g.searchParams.set("client_id",env.GOOGLE_CLIENT_ID);g.searchParams.set("redirect_uri",googleLoginRedirectUri(request,env));g.searchParams.set("response_type","code");g.searchParams.set("scope","openid email profile");g.searchParams.set("state",state);g.searchParams.set("prompt","select_account");
+          const h=new Headers({Location:g.toString(),"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});h.append("Set-Cookie","apdm_google_state="+state+"; Path=/oauth/google/login/callback; Max-Age=600; Secure; HttpOnly; SameSite=Lax");return new Response(null,{status:302,headers:h});
+        }
+        if(path==="/api/auth/google/exchange"&&method==="POST"){
+          const data=await request.json(),ticket=clean(data.code,128);if(!ticket)return response({error:"Google login code is missing."},400);
+          await ensureGoogleLoginSchema(env);
+          const saved=await env.DB.prepare("DELETE FROM google_login_codes WHERE code_hash=? RETURNING google_sub,email,created_at").bind(await hashSessionToken(ticket)).first();
+          const age=saved?Date.now()-Date.parse(saved.created_at):Infinity;if(!saved||!Number.isFinite(age)||age<0||age>120000)return response({error:"Google login code is invalid or expired. Please try again."},401);
+          let user=await env.DB.prepare("SELECT id,email,role,google_sub FROM users WHERE google_sub=?").bind(saved.google_sub).first();
+          if(!user){
+            user=await env.DB.prepare("SELECT id,email,role,google_sub FROM users WHERE email=?").bind(saved.email).first();
+            if(user&&user.google_sub&&user.google_sub!==saved.google_sub)return response({error:"This email is linked to a different Google account."},409);
+            if(user){await env.DB.prepare("UPDATE users SET google_sub=?,last_login_at=? WHERE id=? AND (google_sub IS NULL OR google_sub=?)").bind(saved.google_sub,new Date().toISOString(),user.id,saved.google_sub).run();user=await env.DB.prepare("SELECT id,email,role,google_sub FROM users WHERE id=?").bind(user.id).first();if(!user||user.google_sub!==saved.google_sub)return response({error:"Could not securely link this Google account."},409)}
+            else{const id=crypto.randomUUID(),salt=googleRandomToken(16),ph=googleRandomToken(32),now=new Date().toISOString();await env.DB.prepare("INSERT INTO users (id,email,password_hash,password_salt,role,created_at,last_login_at,google_sub) VALUES (?,?,?,?,'user',?,?,?)").bind(id,saved.email,ph,salt,now,now,saved.google_sub).run();user=await env.DB.prepare("SELECT id,email,role FROM users WHERE id=?").bind(id).first()}
+          }else await env.DB.prepare("UPDATE users SET last_login_at=? WHERE id=?").bind(new Date().toISOString(),user.id).run();
+          return response({success:true,user:{id:user.id,email:user.email,role:user.role},...await createUserSession(env,user.id)});
+        }
+
         if (path === "/api/auth/signup" && method === "POST") {
           const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
           if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return response({error:"Enter a valid email address."},400);
