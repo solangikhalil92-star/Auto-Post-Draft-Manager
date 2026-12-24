@@ -25,7 +25,7 @@ async function api(path,opts={}){const res=await fetch(API+path,{method:opts.met
 function showLanding(){$("landing").classList.remove("hidden");$("auth").classList.add("hidden");$("app").classList.add("hidden")}
 function showAuth(m="login"){$("landing").classList.add("hidden");$("auth").classList.remove("hidden");$("app").classList.add("hidden");setMode(m)}
 function setMode(m){mode=m;$("authTitle").textContent=m==="signup"?"Create your free account":"Welcome back";$("authSubmit").textContent=m==="signup"?"Create free account":"Sign in";$("loginTab").className=m==="login"?"":"secondary";$("signupTab").className=m==="signup"?"":"secondary";$("password").autocomplete=m==="signup"?"new-password":"current-password";$("authMsg").classList.add("hidden")}
-function googleLogin(){location.href=API+"/api/auth/google/start"}
+function googleLogin(){window.top.location.href=API+"/api/auth/google/start"}
 async function finishGoogleLogin(){
  const p=new URLSearchParams(location.search),code=p.get("google_code"),state=p.get("google_state"),error=p.get("google_error");if(!code&&!error)return false;
  history.replaceState({},document.title,location.pathname+location.hash);showAuth("login");
@@ -75,7 +75,7 @@ async function refreshBloggerStatus(){
 }
 async function connectBlogger(){
  const btn=$("connectBloggerBtn");btn.disabled=true;
- try{const r=await api("/api/saas/blogger/connect",{method:"POST",body:{}});if(!r.authorization_url)throw Error("Google authorization URL was not returned.");location.href=r.authorization_url}
+ try{const r=await api("/api/saas/blogger/connect",{method:"POST",body:{}});if(!r.authorization_url)throw Error("Google authorization URL was not returned.");window.top.location.href=r.authorization_url}
  catch(e){$("bloggerStatus").textContent=e.message;$("bloggerStatus").classList.add("err");btn.disabled=false}
 }
 async function syncBlogger(){
