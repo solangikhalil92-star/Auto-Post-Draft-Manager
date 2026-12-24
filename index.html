@@ -1481,6 +1481,15 @@ async function generateArticleNow() {
 
   showMessage("generateMessage", successMessage, "success");
 
+  const embeddedImageCount = (generated.content.match(/<img\\b[^>]*src=["']https:\\/\\/imagedelivery\\.net\\//gi) || []).length;
+  if (embeddedImageCount < 3) {
+   showMessage("generateMessage",
+    "Article text generated, but only " + embeddedImageCount + "/3 Cloudflare-hosted images were embedded. Blogger draft was NOT created. Check Image status below and fix the reported Cloudflare Images error before trying again.",
+    "error"
+   );
+   return;
+  }
+
   await autoSaveGeneratedArticleToBlogger();
 
  } catch (error) {
