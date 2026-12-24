@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE html>
+<html b:version='2' class='v2'
+      expr:dir='data:blog.languageDirection'
+      xmlns='http://www.w3.org/1999/xhtml'
+      xmlns:b='http://www.google.com/2005/gml/b'
+      xmlns:data='http://www.google.com/2005/gml/data'
+      xmlns:expr='http://www.google.com/2005/gml/expr'>
+<head>
+  <meta content='width=device-width, initial-scale=1' name='viewport'/>
+  <meta content='#08111f' name='theme-color'/>
+  <title><data:blog.pageTitle/></title>
+  <b:include data='blog' name='all-head-content'/>
+  <b:skin><![CDATA[
+    html,body{margin:0;padding:0;width:100%;min-height:100%;background:#08111f;color:#eef4ff;font-family:Arial,sans-serif}
+    *{box-sizing:border-box}
+    .apdm-shell{width:100%;min-height:100vh;display:flex;flex-direction:column}
+    .apdm-head{padding:13px 20px;background:#101b2d;border-bottom:1px solid #263a56;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .apdm-brand{font-size:16px;font-weight:800;letter-spacing:.3px;color:#eef4ff}
+    .apdm-brand span{color:#42d6c5}
+    .apdm-open{display:inline-block;padding:9px 14px;border-radius:8px;background:#397be8;color:#fff;text-decoration:none;font-weight:700;font-size:13px}
+    .apdm-frame{display:block;width:100%;height:calc(100vh - 54px);min-height:650px;border:0;background:#08111f}
+    .apdm-fallback{padding:18px;text-align:center;color:#9aabc3;font-size:13px}
+    .apdm-fallback a{color:#8fc1ff}
+    #navbar-iframe,.blog-pager,.post-footer,.post-header{display:none!important}
+  ]]></b:skin>
+</head>
+<body>
+  <div class='apdm-shell'>
+    <header class='apdm-head'>
+      <div class='apdm-brand'>AUTO POST <span>DRAFT MANAGER</span></div>
+      <a class='apdm-open' href='https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html' target='_blank' rel='noopener'>Open workspace</a>
+    </header>
+    <iframe class='apdm-frame'
+      src='https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html'
+      title='Auto Post Draft Manager workspace'
+      loading='eager'
+      allow='clipboard-read; clipboard-write'
+      referrerpolicy='no-referrer'></iframe>
+    <div class='apdm-fallback'>
+      If the workspace does not appear inside Blogger, use
+      <a href='https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html' target='_blank' rel='noopener'>Open workspace in a new tab</a>.
+    </div>
+  </div>
+  <b:section id='main' class='main' maxwidgets='1' showaddelement='no'>
+    <b:widget id='HTML1' locked='true' title='Workspace' type='HTML' visible='false'>
+      <b:includable id='main'><div></div></b:includable>
+    </b:widget>
+  </b:section>
+</body>
+</html>
