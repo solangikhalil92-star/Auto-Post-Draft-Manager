@@ -32,8 +32,8 @@ function rssItems(xml, source, limit = 12) {
   const items = [], matches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
   for (const item of matches.slice(0,limit)) {
     const get = tag => { const m=item.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`,"i")); return m?decodeXML(m[1]).replace(/<[^>]*>/g,"").trim():""; };
-    const title=get("title"),link=get("link"),pubDate=get("pubDate"),publishedAt=pubDate?Date.parse(pubDate):null;
-    if(title) items.push({title:title.slice(0,300),link:link.slice(0,1000),source,publishedAt:Number.isFinite(publishedAt)?publishedAt:null});
+    const title=get("title"),link=get("link"),pubDate=get("pubDate"),description=get("description").replace(/\s+/g," ").trim().slice(0,700),publisher=get("source"),publishedAt=pubDate?Date.parse(pubDate):null;
+    if(title) items.push({title:title.slice(0,300),description,publisher:publisher.slice(0,160),link:link.slice(0,1000),source,publishedAt:Number.isFinite(publishedAt)?publishedAt:null});
   } return items;
 }
 
@@ -466,6 +466,55 @@ async function topicResearch(keyword) {
   } catch {}
   return items;
 }
+
+async function verifyBollywoodTopicEvidence(env, blog, keyword, research) {
+  const niche = nicheFor(blog);
+  if (niche.niche !== "Bollywood and entertainment") {
+    return {status:"not_applicable",niche_match:true,reason:"Strict news-source gate is enabled for Bollywood news topics."};
+  }
+  const evidence = (Array.isArray(research) ? research : [])
+    .filter(item => item.source === "Google News" && item.link)
+    .slice(0,12)
+    .map((item,index) => ({
+      id:index+1,
+      headline:clean(item.title,300),
+      snippet:clean(item.description,700),
+      publisher:clean(item.publisher || item.source,160),
+      url:httpUrl(item.link)
+    }));
+  if (!evidence.length) {
+    throw new Error("Topic verification blocked: Google News returned no source-backed results for this Bollywood topic. Choose a better-supported topic or verify it manually before generating.");
+  }
+  let check;
+  try {
+    const raw = await askAI(
+      env,
+      "You are a strict newsroom fact-check editor. Use ONLY the supplied source headlines, snippets and URLs. Never use memory or invent facts. Return valid JSON only.",
+      "Check whether this exact topic belongs to the selected Bollywood/Hindi film industry niche and whether the supplied evidence supports its identity and basic facts. Topic: " + keyword +
+      "\nWebsite: " + blog.name + "\nWebsite niche: Bollywood / Hindi film industry." +
+      "\nEvidence from Google News RSS (headlines/snippets, not full articles): " + JSON.stringify(evidence) +
+      "\nReturn JSON: verdict (exactly verified, mismatch, or insufficient_evidence), niche_match (boolean), subject_identity, supported_facts (array), conflicting_evidence (array), reason. Mark verified ONLY if at least one supplied source directly identifies the same subject and supports that it is Bollywood/Hindi cinema related. If the evidence points to another country/industry, mark mismatch. If evidence is vague or absent, mark insufficient_evidence. Do not guess from the words in the topic.",
+      1600
+    );
+    check = aiJSON(raw);
+  } catch {
+    throw new Error("Topic verification blocked: the source-check could not produce a valid result. Please try again after checking the topic.");
+  }
+  const verdict = String(check.verdict || "").toLowerCase();
+  if (verdict !== "verified" || check.niche_match !== true) {
+    const reason = clean(check.reason || check.subject_identity || "Available sources do not verify this as a Bollywood topic.",400);
+    throw new Error("Topic verification blocked (" + (verdict || "unverified") + "): " + reason + " Choose a verified Bollywood topic; no article was generated.");
+  }
+  return {
+    status:"verified",
+    niche_match:true,
+    subject_identity:clean(check.subject_identity,300),
+    supported_facts:Array.isArray(check.supported_facts)?check.supported_facts.slice(0,8):[],
+    evidence:evidence.slice(0,8),
+    reason:clean(check.reason,400)
+  };
+}
+
 async function generateArticle(env, blog, data) {
   const niche = nicheFor(blog);
   const poetry = niche.niche === "Urdu poetry and literature" ||
@@ -473,6 +522,7 @@ async function generateArticle(env, blog, data) {
   const keyword = clean(data.keyword || data.title, 200);
   if (!keyword) throw new Error("Enter a topic or target keyword.");
   const research = await topicResearch(keyword);
+  const topicVerification = await verifyBollywoodTopicEvidence(env, blog, keyword, research);
   const internal = await blogInternalLinks(blog);
   const researchDetails = detailsObject(data.research_details);
   const briefText = await askAI(env,
@@ -501,7 +551,8 @@ async function generateArticle(env, blog, data) {
     "QUALITY SETTINGS: " + JSON.stringify(data.quality_settings || {}) + ". Apply enabled settings; do not force disabled items.",
     "IMAGE PREFERENCE: " + clean(data.image_preference || "3-4 relevant images", 80) + ". Produce at least three useful visual suggestions unless the topic genuinely does not benefit from visuals.",
     "Use only these internal links when relevant: " + JSON.stringify(internal),
-    "Use only these source headlines as research leads; never invent a source URL: " + JSON.stringify(research.filter(x => x.link)),
+    "SOURCE-BASED FACT CHECK: " + JSON.stringify(topicVerification) + ". Use only supported_facts and supplied evidence for factual claims. Do not invent dates, venues, winners, organisations, streaming platforms, award categories or event history. If a detail is not supported, omit it or clearly say it could not be independently verified.",
+    "Use only these source headlines/snippets as research leads; never invent a source URL: " + JSON.stringify(research.filter(x => x.link)),
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
     "Target about " + Math.max(700,Math.min(2200,Number(data.word_count)||1100)) + " useful words.",
     poetry ? "URDU POETRY PROFILE: prose, headings, meta description, FAQs and alt text must be English. Poetry lines must be authentic Urdu script inside <blockquote dir=\"rtl\" lang=\"ur\">. Explain meaning and emotion in English outside poetry blocks. Never use Roman Urdu." : "",
@@ -535,7 +586,8 @@ async function generateArticle(env, blog, data) {
     internal_links_found:internal.length,
     research_signals:research.length,
     duplicate_review:{checked_existing_post_titles:internal.length,potential_topic_overlaps:duplicateCandidates,warning:"This is a title/topic overlap check, not a plagiarism detector."},
-    image_generation_status:"prompts_only",
+    topic_verification:topicVerification,
+    image_generation_status:"pending",
     generated_images:[],
     model:AI_MODEL,
     word_count_target:Number(data.word_count)||1100,
@@ -840,6 +892,7 @@ export default {
         return response({error:"SaaS route not found."},404);
       } catch(error) {
         if(/UNIQUE constraint failed: users\.email/i.test(String(error.message||""))) return response({error:"An account with this email already exists."},409);
+        if(/Topic verification blocked/i.test(String(error.message||""))) return response({error:error.message,code:"TOPIC_VERIFICATION_FAILED"},422);
         return response({error:"SaaS request failed. Please try again."},500);
       }
     }
