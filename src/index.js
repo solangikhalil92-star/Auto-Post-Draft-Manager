@@ -483,7 +483,7 @@ async function verifyBollywoodTopicEvidence(env, blog, keyword, research) {
       url:httpUrl(item.link)
     }));
   if (!evidence.length) {
-    throw new Error("Topic verification blocked: Google News returned no source-backed results for this Bollywood topic. Choose a better-supported topic or verify it manually before generating.");
+    return {status:"insufficient_evidence",niche_match:null,supported_facts:[],evidence:[],reason:"No matching Google News source snippets were available. Article generation may continue, but current facts must be omitted unless independently supported."};
   }
   let check;
   try {
@@ -498,12 +498,22 @@ async function verifyBollywoodTopicEvidence(env, blog, keyword, research) {
     );
     check = aiJSON(raw);
   } catch {
-    throw new Error("Topic verification blocked: the source-check could not produce a valid result. Please try again after checking the topic.");
+    return {status:"insufficient_evidence",niche_match:null,supported_facts:[],evidence:evidence.slice(0,8),reason:"The source-check service did not return a usable verification result. Article generation may continue, but unsupported current claims must be omitted."};
   }
   const verdict = String(check.verdict || "").toLowerCase();
+  const reason = clean(check.reason || check.subject_identity || "Available sources did not fully verify this topic.",400);
+  if (verdict === "mismatch" && check.niche_match === false) {
+    throw new Error("Topic verification blocked (mismatch): " + reason + " This topic appears outside the selected Bollywood website niche.");
+  }
   if (verdict !== "verified" || check.niche_match !== true) {
-    const reason = clean(check.reason || check.subject_identity || "Available sources do not verify this as a Bollywood topic.",400);
-    throw new Error("Topic verification blocked (" + (verdict || "unverified") + "): " + reason + " Choose a verified Bollywood topic; no article was generated.");
+    return {
+      status:"insufficient_evidence",
+      niche_match:check.niche_match === true ? true : null,
+      subject_identity:clean(check.subject_identity,300),
+      supported_facts:Array.isArray(check.supported_facts)?check.supported_facts.slice(0,8):[],
+      evidence:evidence.slice(0,8),
+      reason:reason + " Unsupported dates, awards, venues, winners and streaming details will be omitted."
+    };
   }
   return {
     status:"verified",
@@ -551,7 +561,7 @@ async function generateArticle(env, blog, data) {
     "QUALITY SETTINGS: " + JSON.stringify(data.quality_settings || {}) + ". Apply enabled settings; do not force disabled items.",
     "IMAGE PREFERENCE: " + clean(data.image_preference || "3-4 relevant images", 80) + ". Produce at least three useful visual suggestions unless the topic genuinely does not benefit from visuals.",
     "Use only these internal links when relevant: " + JSON.stringify(internal),
-    "SOURCE-BASED FACT CHECK: " + JSON.stringify(topicVerification) + ". Use only supported_facts and supplied evidence for factual claims. Do not invent dates, venues, winners, organisations, streaming platforms, award categories or event history. If a detail is not supported, omit it or clearly say it could not be independently verified.",
+    "SOURCE-BASED FACT CHECK: " + JSON.stringify(topicVerification) + ". Use supported_facts and supplied evidence for factual claims. Do not invent dates, venues, winners, organisations, streaming platforms, award categories or event history. If verification status is insufficient_evidence, still write a useful article about stable, non-time-sensitive aspects of the exact topic, but clearly state when current or historical details could not be independently verified; never manufacture facts or cite imaginary sources.",
     "Use only these source headlines/snippets as research leads; never invent a source URL: " + JSON.stringify(research.filter(x => x.link)),
     "Do not fabricate facts, quotes, dates, statistics, sources, credentials or poet attributions. Mark uncertain/current facts for human review.",
     "Target about " + Math.max(700,Math.min(2200,Number(data.word_count)||1100)) + " useful words.",
