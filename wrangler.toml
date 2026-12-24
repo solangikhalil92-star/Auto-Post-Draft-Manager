@@ -6,7 +6,9 @@ compatibility_date = "2026-12-21"
 APP_NAME = "Auto Post Draft Manager"
 APP_TIMEZONE = "Asia/Karachi"
 AUTO_PUBLISH = "false"
-DASHBOARD_URL = "https://blogpostmaker.blogspot.com/"
+DASHBOARD_URL = "https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html"
+GOOGLE_BLOGGER_REDIRECT_URI = "https://auto-post-draft-manager.solangikhalil92.workers.dev/api/saas/blogger/callback"
+GOOGLE_AUTH_REDIRECT_URI = "https://auto-post-draft-manager.solangikhalil92.workers.dev/api/auth/google/callback"
 
 [[d1_databases]]
 binding = "DB"
