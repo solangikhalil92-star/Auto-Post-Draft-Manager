@@ -27,10 +27,10 @@ function showAuth(m="login"){$("landing").classList.add("hidden");$("auth").clas
 function setMode(m){mode=m;$("authTitle").textContent=m==="signup"?"Create your free account":"Welcome back";$("authSubmit").textContent=m==="signup"?"Create free account":"Sign in";$("loginTab").className=m==="login"?"":"secondary";$("signupTab").className=m==="signup"?"":"secondary";$("password").autocomplete=m==="signup"?"new-password":"current-password";$("authMsg").classList.add("hidden")}
 function googleLogin(){location.href=API+"/api/auth/google/start"}
 async function finishGoogleLogin(){
- const p=new URLSearchParams(location.search),code=p.get("google_code"),error=p.get("google_error");if(!code&&!error)return false;
+ const p=new URLSearchParams(location.search),code=p.get("google_code"),state=p.get("google_state"),error=p.get("google_error");if(!code&&!error)return false;
  history.replaceState({},document.title,location.pathname+location.hash);showAuth("login");
  if(error){msg("authMsg","Google sign-in failed ("+error.replace(/[^a-z_]/g,"")+"). Please try again.",true);return true}
- try{const r=await api("/api/auth/google/exchange",{method:"POST",body:{code}});token=r.token;localStorage.setItem("apdm_user_session",token);await openApp()}catch(e){msg("authMsg",e.message,true)}return true;
+ try{const r=await api("/api/auth/google/exchange",{method:"POST",body:{code,state}});token=r.token;localStorage.setItem("apdm_user_session",token);await openApp()}catch(e){msg("authMsg",e.message,true)}return true;
 }
 $("authForm").addEventListener("submit",async e=>{e.preventDefault();$("authSubmit").disabled=true;try{const r=await api("/api/auth/"+(mode==="signup"?"signup":"login"),{method:"POST",body:{email:$("email").value,password:$("password").value}});token=r.token;localStorage.setItem("apdm_user_session",token);await openApp()}catch(err){msg("authMsg",err.message,true)}finally{$("authSubmit").disabled=false}});
 async function openApp(){$("landing").classList.add("hidden");$("auth").classList.add("hidden");$("app").classList.remove("hidden");try{const me=await api("/api/auth/me");$("welcome").textContent=me.user.email;await loadData()}catch(e){await logout();showAuth("login");msg("authMsg",e.message,true)}}
