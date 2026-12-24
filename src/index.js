@@ -746,24 +746,49 @@ export default {
           return response({success:true,deleted:Number(result.meta.changes||0)>0});
         }
         if(path==="/api/saas/generate" && method==="POST") {
-          const data=await request.json(),blogId=Number(data.blog_id);
-          const blog=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
-          if(!blog)return response({error:"Website not found in your account."},404);
-          const generated=await generateArticle(env,blog,data);
-          if(env.CF_ACCOUNT_ID&&env.CF_IMAGES_TOKEN) {
-            const assets=await generateImageAssets(env,generated.image_suggestions,{topic:generated.keyword,title:generated.title,category:generated.category,niche:nicheFor(blog).niche});
-            generated.generated_images=assets.images;generated.image_generation_status=assets.status;generated.image_generation_message=assets.message;
-            for(const asset of assets.images.filter(x=>x.success).reverse()) {
-              const esc=v=>String(v||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-              const figure='<figure><img src="'+esc(asset.url)+'" alt="'+esc(asset.alt)+'" loading="lazy" style="width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>'+esc(asset.alt)+'</figcaption></figure>';
-              const heads=[...generated.content.matchAll(/<h2\b[^>]*>[\s\S]*?<\/h2>/gi)];
-              const target=String(asset.section_topic||"").toLowerCase();
-              const match=heads.find(h=>target&&h[0].toLowerCase().includes(target));
-              const pos=match?match.index+match[0].length:(heads[0]?heads[0].index+heads[0][0].length:-1);
-              if(pos>=0)generated.content=generated.content.slice(0,pos)+figure+generated.content.slice(pos);
+          let stage="reading generation request";
+          try {
+            const data=await request.json(),blogId=Number(data.blog_id);
+            stage="validating selected website";
+            const blog=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
+            if(!blog)return response({error:"Website not found in your account."},404);
+
+            stage="AI research and article generation";
+            const generated=await generateArticle(env,blog,data);
+
+            stage="Cloudflare image generation";
+            if(env.CF_ACCOUNT_ID&&env.CF_IMAGES_TOKEN) {
+              const assets=await generateImageAssets(env,generated.image_suggestions,{
+                topic:generated.keyword,title:generated.title,category:generated.category,niche:nicheFor(blog).niche
+              });
+              generated.generated_images=assets.images||[];
+              generated.image_generation_status=assets.status||"unknown";
+              generated.image_generation_message=assets.message||"";
+              generated.image_generation_errors=assets.errors||generated.generated_images.filter(x=>!x.success).map(x=>x.error||"Image generation failed.");
+              for(const asset of generated.generated_images.filter(x=>x.success&&x.url).reverse()) {
+                const esc=v=>String(v||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+                const figure='<figure><img src="'+esc(asset.url)+'" alt="'+esc(asset.alt)+'" loading="lazy" width="1200" height="675" style="display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover"><figcaption>'+esc(asset.alt)+'</figcaption></figure>';
+                const heads=[...generated.content.matchAll(/<h2\b[^>]*>[\s\S]*?<\/h2>/gi)];
+                const target=String(asset.section_topic||asset.placement||"").toLowerCase();
+                const match=heads.find(h=>target&&h[0].toLowerCase().includes(target));
+                const pos=match?match.index+match[0].length:(heads[0]?heads[0].index+heads[0][0].length:-1);
+                if(pos>=0)generated.content=generated.content.slice(0,pos)+figure+generated.content.slice(pos);
+              }
+            } else {
+              generated.generated_images=[];
+              generated.image_generation_status="not_configured";
+              generated.image_generation_errors=["Cloudflare Images credentials are not configured on this Worker."];
+              generated.image_generation_message="Set CF_ACCOUNT_ID and CF_IMAGES_TOKEN as Worker secrets to enable image generation and hosting.";
             }
+            return response({success:true,generated});
+          } catch(error) {
+            const raw=String(error&&error.message||error||"Unknown error");
+            console.error("SaaS article generation failed", {stage,error:String(error&&error.stack||raw)});
+            const safeDetail=clean(raw,500)
+              .replace(/Bearer\s+[A-Za-z0-9._-]+/gi,"Bearer [redacted]")
+              .replace(/(client_secret|access_token|refresh_token|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi,"$1=[redacted]");
+            return response({success:false,stage,error:"Article generation failed during "+stage+": "+safeDetail},500);
           }
-          return response({success:true,generated});
         }
         if(path==="/api/saas/blogger/status" && method==="GET") {
           return response({connected:false,available:false,message:"Connect your own Blogger account will be enabled after per-user Google OAuth is completed."});
