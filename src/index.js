@@ -540,6 +540,13 @@ async function ensureSaaSAuthTables(env) {
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_rate_limits (bucket_key TEXT PRIMARY KEY,window_started_at TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)").run();
 }
+async function ensureGoogleAuthTables(env) {
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS google_auth_states (state TEXT PRIMARY KEY,created_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS google_auth_links (google_sub TEXT PRIMARY KEY,user_id TEXT NOT NULL UNIQUE,email TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
+}
+function googleSignInRedirectUri(request,env) {
+ return env.GOOGLE_AUTH_REDIRECT_URI || new URL(request.url).origin + "/api/auth/google/callback";
+}
 async function consumeAuthRateLimit(env,request,email,action) {
  const now=new Date(),nowIso=now.toISOString(),cutoff=new Date(now.getTime()-15*60*1000).toISOString();
  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
@@ -649,6 +656,76 @@ export default {
       if (!env.DB) return response({error:"Database not configured"},503);
       try {
         await ensureSaaSAuthTables(env);
+        if(path==="/api/auth/google/start"&&method==="GET"){
+          if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET)return response({error:"Google Sign-In is not configured on this Worker. Configure GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET."},503);
+          await ensureGoogleAuthTables(env);
+          const state=bytesToHex(crypto.getRandomValues(new Uint8Array(24)));
+          await env.DB.prepare("INSERT INTO google_auth_states (state,created_at) VALUES (?,?)").bind(state,new Date().toISOString()).run();
+          const params=new URLSearchParams({
+            client_id:env.GOOGLE_CLIENT_ID,
+            redirect_uri:googleSignInRedirectUri(request,env),
+            response_type:"code",
+            scope:"openid email profile",
+            state,
+            prompt:"select_account"
+          });
+          return Response.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params.toString(),302);
+        }
+        if(path==="/api/auth/google/callback"&&method==="GET"){
+          const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"",error=url.searchParams.get("error")||"";
+          const target=env.DASHBOARD_URL||"https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/";
+          const params=new URLSearchParams();
+          if(error)params.set("google_error",error);
+          else if(code&&state){params.set("google_code",code);params.set("google_state",state);}
+          else params.set("google_error","invalid_callback");
+          return Response.redirect(target+(target.includes("?")?"&":"?")+params.toString(),302);
+        }
+        if(path==="/api/auth/google/exchange"&&method==="POST"){
+          if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET)return response({error:"Google Sign-In is not configured on this Worker."},503);
+          await ensureGoogleAuthTables(env);
+          const data=await request.json(),code=String(data.code||""),state=String(data.state||"");
+          if(!code||!state)return response({error:"Google authorization code or state is missing."},400);
+          const saved=await env.DB.prepare("SELECT state,created_at FROM google_auth_states WHERE state=?").bind(state).first();
+          if(!saved||Date.now()-Date.parse(saved.created_at)>15*60*1000){
+            if(saved)await env.DB.prepare("DELETE FROM google_auth_states WHERE state=?").bind(state).run();
+            return response({error:"Google sign-in session expired. Please try again."},400);
+          }
+          await env.DB.prepare("DELETE FROM google_auth_states WHERE state=?").bind(state).run();
+          const tokenRes=await fetch("https://oauth2.googleapis.com/token",{
+            method:"POST",
+            headers:{"Content-Type":"application/x-www-form-urlencoded"},
+            body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:googleSignInRedirectUri(request,env),grant_type:"authorization_code"})
+          });
+          const tokenData=await tokenRes.json();
+          if(!tokenRes.ok||!tokenData.access_token)return response({error:tokenData.error_description||tokenData.error||"Google token exchange failed."},401);
+          const profileRes=await fetch("https://www.googleapis.com/oauth2/v2/userinfo",{headers:{Authorization:"Bearer "+tokenData.access_token}});
+          const profile=await profileRes.json();
+          const email=clean(profile.email,254).toLowerCase(),googleSub=String(profile.id||"");
+          if(!profileRes.ok||!googleSub||!email||profile.verified_email!==true)return response({error:"Google did not return a verified email address."},401);
+          let linked=await env.DB.prepare("SELECT user_id FROM google_auth_links WHERE google_sub=?").bind(googleSub).first();
+          let userId=linked&&linked.user_id;
+          if(!userId){
+            const existing=await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+            userId=existing&&existing.id;
+            if(!userId){
+              userId=crypto.randomUUID();
+              const salt=bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+              const unusablePassword=bytesToHex(crypto.getRandomValues(new Uint8Array(48)));
+              const digest=await passwordDigest(unusablePassword,salt);
+              await env.DB.prepare("INSERT INTO users (id,email,password_hash,password_salt,role,created_at,last_login_at) VALUES (?,?,?,?,'user',?,?)")
+                .bind(userId,email,digest,salt,new Date().toISOString(),new Date().toISOString()).run();
+            } else {
+              await env.DB.prepare("UPDATE users SET last_login_at=? WHERE id=?").bind(new Date().toISOString(),userId).run();
+            }
+            await env.DB.prepare("INSERT INTO google_auth_links (google_sub,user_id,email,created_at) VALUES (?,?,?,?)")
+              .bind(googleSub,userId,email,new Date().toISOString()).run();
+          } else {
+            await env.DB.prepare("UPDATE users SET last_login_at=? WHERE id=?").bind(new Date().toISOString(),userId).run();
+          }
+          const user=await env.DB.prepare("SELECT id,email,role FROM users WHERE id=?").bind(userId).first();
+          if(!user)return response({error:"Could not create your account. Please try again."},500);
+          return response({success:true,user,...await createUserSession(env,userId)});
+        }
         if (path === "/api/auth/signup" && method === "POST") {
           const data=await request.json(),email=clean(data.email,254).toLowerCase(),password=String(data.password||"");
           if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return response({error:"Enter a valid email address."},400);
