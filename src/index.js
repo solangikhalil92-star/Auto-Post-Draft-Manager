@@ -521,7 +521,7 @@ async function generateArticle(env, blog, data) {
     keyword:keyword,
     category:clean(article.category || data.category || niche.category,180),
     description:clean(article.description,160),
-    content:safeArticleHTML(article.content || "").replace(/<figure\\b[^>]*>(?:(?!<\\/?figure\\b)[\\s\\S])*?<img\\b[^>]*>(?:(?!<\\/?figure\\b)[\\s\\S])*?<\\/figure>/gi,"").replace(/<img\\b[^>]*\\/?\\s*>/gi,""),
+    content:safeArticleHTML(article.content || "").replace(/<figure\b[^>]*>(?:(?!<\/?figure\b)[\s\S])*?<img\b[^>]*>(?:(?!<\/?figure\b)[\s\S])*?<\/figure>/gi,"").replace(/<img\b[^>]*\/?\s*>/gi,""),
     image_suggestions:images,
     seo_brief:brief,
     internal_links_found:internal.length,
