@@ -1256,10 +1256,12 @@ export default {
       return response({ error: "API route not found" }, 404);
 
     } catch (error) {
+      const topicBlocked = /Topic verification blocked/i.test(String(error.message || ""));
       return response({
-        error: "Server error",
-        message: error.message
-      }, 500);
+        error: topicBlocked ? error.message : "Server error",
+        message: error.message,
+        ...(topicBlocked ? {code:"TOPIC_VERIFICATION_FAILED"} : {})
+      }, topicBlocked ? 422 : 500);
     }
   }
 };
