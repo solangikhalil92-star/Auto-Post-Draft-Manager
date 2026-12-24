@@ -217,6 +217,14 @@ async function getResearchIdeas(blog, requestedHours = 10) {
     errors
   };
 }
+function stripModelSuppliedImages(value) {
+  // Article models sometimes ignore image instructions and return stock/Unsplash URLs.
+  // Only server-generated Cloudflare Images URLs may be inserted later by the image pipeline.
+  return safeArticleHTML(value)
+    .replace(/<figure\\b[^>]*>[\\s\\S]*?<\\/figure>/gi, "")
+    .replace(/<img\\b[^>]*\\/?\\s*>/gi, "");
+}
+
 function safeArticleHTML(value) {
   return String(value || "")
     .replace(/<script\b[\s\S]*?<\/script>/gi, "")
@@ -811,6 +819,7 @@ export default {
           const blog=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE id=? AND owner_id=?").bind(blogId,user.id).first();
           if(!blog)return response({error:"Website not found in your account."},404);
           const generated=await generateArticle(env,blog,data);
+          generated.content=stripModelSuppliedImages(generated.content);
           const assets=await generateImageAssets(env,generated.image_suggestions,{topic:generated.keyword,title:generated.title,category:generated.category,niche:nicheFor(blog).niche});
           generated.generated_images=assets.images;generated.image_generation_status=assets.status;generated.image_generation_message=assets.message;
           generated.image_generation_errors=(assets.images||[]).filter(x=>!x.success).map(x=>x.error).filter(Boolean);
@@ -997,6 +1006,7 @@ export default {
         const blog = await env.DB.prepare("SELECT * FROM blogs WHERE id=?").bind(blogId).first();
         if (!blog) return response({error:"Connected blog not found."},404);
         const generated = await generateArticle(env, blog, data);
+        generated.content=stripModelSuppliedImages(generated.content);
 
         if (env.CF_ACCOUNT_ID && env.CF_IMAGES_TOKEN) {
           const generatedAssets = await generateImageAssets(env, generated.image_suggestions, {
