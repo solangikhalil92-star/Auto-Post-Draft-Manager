@@ -544,7 +544,7 @@ function userBloggerRedirectUri(request,env) {
   return env.GOOGLE_BLOGGER_REDIRECT_URI || new URL(request.url).origin + "/api/saas/blogger/callback";
 }
 function normalizeBlogUrl(value) {
-  return String(value || "").replace(/^https?:\\/\\//i,"").replace(/^www\\./i,"").replace(/\\/+$/,"").toLowerCase();
+  return String(value || "").replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/+$/,"").toLowerCase();
 }
 async function userBloggerAccessToken(env,userId) {
   await ensureUserBloggerTables(env);
