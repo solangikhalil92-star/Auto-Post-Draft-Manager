@@ -534,6 +534,48 @@ async function generateArticle(env, blog, data) {
 }
 
 
+
+async function ensureUserBloggerTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS saas_blogger_accounts (user_id TEXT PRIMARY KEY,email TEXT NOT NULL,refresh_token_enc TEXT NOT NULL,updated_at TEXT NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS saas_blogger_states (state TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS saas_blogger_blog_map (user_id TEXT NOT NULL,local_blog_id INTEGER NOT NULL,blogger_blog_id TEXT NOT NULL,blogger_blog_url TEXT,updated_at TEXT NOT NULL,PRIMARY KEY(user_id,local_blog_id),FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
+}
+function userBloggerRedirectUri(request,env) {
+  return env.GOOGLE_BLOGGER_REDIRECT_URI || new URL(request.url).origin + "/api/saas/blogger/callback";
+}
+function normalizeBlogUrl(value) {
+  return String(value || "").replace(/^https?:\\/\\//i,"").replace(/^www\\./i,"").replace(/\\/+$/,"").toLowerCase();
+}
+async function userBloggerAccessToken(env,userId) {
+  await ensureUserBloggerTables(env);
+  const account=await env.DB.prepare("SELECT * FROM saas_blogger_accounts WHERE user_id=?").bind(userId).first();
+  if(!account) throw new Error("Connect your Google Blogger account first.");
+  const refresh=await decryptRefreshToken(account.refresh_token_enc,env.TOKEN_ENCRYPTION_KEY);
+  const tokenRes=await fetch("https://oauth2.googleapis.com/token",{
+    method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:refresh,grant_type:"refresh_token"})
+  });
+  const tokenData=await tokenRes.json();
+  if(!tokenRes.ok||!tokenData.access_token) throw new Error(tokenData.error_description||tokenData.error||"Could not refresh Blogger access.");
+  return tokenData.access_token;
+}
+async function syncUserBloggerBlogs(env,userId,accessToken) {
+  await ensureUserBloggerTables(env);
+  const remoteRes=await fetch("https://www.googleapis.com/blogger/v3/users/self/blogs?fetchUserInfo=true",{headers:{Authorization:"Bearer "+accessToken}});
+  const remoteData=await remoteRes.json();
+  if(!remoteRes.ok) throw new Error(remoteData.error?.message||"Could not retrieve Blogger blogs.");
+  const local=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE owner_id=?").bind(userId).all();
+  const mappings=[];
+  for(const blog of local.results||[]) {
+    const match=(remoteData.items||[]).find(item=>normalizeBlogUrl(item.url)===normalizeBlogUrl(blog.url));
+    if(!match) continue;
+    await env.DB.prepare("INSERT INTO saas_blogger_blog_map (user_id,local_blog_id,blogger_blog_id,blogger_blog_url,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,local_blog_id) DO UPDATE SET blogger_blog_id=excluded.blogger_blog_id,blogger_blog_url=excluded.blogger_blog_url,updated_at=excluded.updated_at")
+      .bind(userId,blog.id,String(match.id),match.url||"",new Date().toISOString()).run();
+    mappings.push({local_blog_id:blog.id,blog_name:blog.name,blogger_blog_id:String(match.id),url:match.url||""});
+  }
+  return {mappings,remote_count:(remoteData.items||[]).length,unmatched_local:(local.results||[]).filter(b=>!mappings.some(m=>m.local_blog_id===b.id)).map(b=>({id:b.id,name:b.name,url:b.url}))};
+}
+
 async function ensureSaaSAuthTables(env) {
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE COLLATE NOCASE,password_hash TEXT NOT NULL,password_salt TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',created_at TEXT NOT NULL,last_login_at TEXT)").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)").run();
@@ -652,6 +694,45 @@ export default {
 
     // Public SaaS authentication foundation. Existing content APIs remain admin-only
     // until every query is migrated to enforce owner_id isolation.
+
+    if (path === "/api/saas/blogger/callback" && method === "GET") {
+      try {
+        if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.TOKEN_ENCRYPTION_KEY) {
+          return new Response("Blogger OAuth is not configured. Check Worker secrets.",{status:503});
+        }
+        await ensureUserBloggerTables(env);
+        const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"",oauthError=url.searchParams.get("error")||"";
+        const saved=state?await env.DB.prepare("SELECT user_id,created_at FROM saas_blogger_states WHERE state=?").bind(state).first():null;
+        const target=env.DASHBOARD_URL||"https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html";
+        const finish=(status)=>Response.redirect(target+(target.includes("?")?"&":"?")+"blogger_oauth="+encodeURIComponent(status),302);
+        if(oauthError) { if(saved) await env.DB.prepare("DELETE FROM saas_blogger_states WHERE state=?").bind(state).run(); return finish("denied"); }
+        if(!saved||!code||Date.now()-Date.parse(saved.created_at)>15*60*1000) {
+          if(saved) await env.DB.prepare("DELETE FROM saas_blogger_states WHERE state=?").bind(state).run();
+          return finish("expired");
+        }
+        await env.DB.prepare("DELETE FROM saas_blogger_states WHERE state=?").bind(state).run();
+        const tokenRes=await fetch("https://oauth2.googleapis.com/token",{
+          method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+          body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:userBloggerRedirectUri(request,env),grant_type:"authorization_code"})
+        });
+        const tokenData=await tokenRes.json();
+        if(!tokenRes.ok||!tokenData.refresh_token) return finish("token_error");
+        const profileRes=await fetch("https://www.googleapis.com/oauth2/v2/userinfo",{headers:{Authorization:"Bearer "+tokenData.access_token}});
+        const profile=profileRes.ok?await profileRes.json():{};
+        const email=clean(profile.email,254).toLowerCase();
+        if(!email||profile.verified_email!==true) return finish("profile_error");
+        const encrypted=await encryptRefreshToken(tokenData.refresh_token,env.TOKEN_ENCRYPTION_KEY);
+        await env.DB.prepare("INSERT INTO saas_blogger_accounts (user_id,email,refresh_token_enc,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,refresh_token_enc=excluded.refresh_token_enc,updated_at=excluded.updated_at")
+          .bind(saved.user_id,email,encrypted,new Date().toISOString()).run();
+        await env.DB.prepare("DELETE FROM saas_blogger_blog_map WHERE user_id=?").bind(saved.user_id).run();
+        return finish("connected");
+      } catch(error) {
+        console.error("Per-user Blogger OAuth callback failed",String(error&&error.stack||error));
+        const target=env.DASHBOARD_URL||"https://solangikhalil92-star.github.io/Auto-Post-Draft-Manager/saas.html";
+        return Response.redirect(target+(target.includes("?")?"&":"?")+"blogger_oauth=error",302);
+      }
+    }
+
     if (path.startsWith("/api/auth/")) {
       if (!env.DB) return response({error:"Database not configured"},503);
       try {
@@ -763,6 +844,62 @@ export default {
       const user = await resolveUserSession(env, request);
       if (!user) return response({error:"Please sign in to continue."},401);
       try {
+
+        if(path==="/api/saas/blogger/status" && method==="GET") {
+          await ensureUserBloggerTables(env);
+          const account=await env.DB.prepare("SELECT email,updated_at FROM saas_blogger_accounts WHERE user_id=?").bind(user.id).first();
+          const maps=await env.DB.prepare("SELECT local_blog_id,blogger_blog_id,blogger_blog_url FROM saas_blogger_blog_map WHERE user_id=?").bind(user.id).all();
+          return response({connected:!!account,email:account?.email||"",connected_at:account?.updated_at||"",mappings:maps.results||[]});
+        }
+        if(path==="/api/saas/blogger/connect" && method==="POST") {
+          if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET||!env.TOKEN_ENCRYPTION_KEY) return response({error:"Google Blogger OAuth is not configured. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY to Cloudflare Worker secrets."},503);
+          await ensureUserBloggerTables(env);
+          const state=bytesToHex(crypto.getRandomValues(new Uint8Array(24)));
+          await env.DB.prepare("INSERT INTO saas_blogger_states (state,user_id,created_at) VALUES (?,?,?)").bind(state,user.id,new Date().toISOString()).run();
+          const params=new URLSearchParams({
+            client_id:env.GOOGLE_CLIENT_ID,redirect_uri:userBloggerRedirectUri(request,env),response_type:"code",
+            scope:"openid email profile https://www.googleapis.com/auth/blogger",
+            access_type:"offline",prompt:"consent select_account",include_granted_scopes:"true",state
+          });
+          return response({authorization_url:"https://accounts.google.com/o/oauth2/v2/auth?"+params.toString()});
+        }
+        if(path==="/api/saas/blogger/sync" && method==="POST") {
+          await ensureUserBloggerTables(env);
+          const accessToken=await userBloggerAccessToken(env,user.id);
+          return response({success:true,...await syncUserBloggerBlogs(env,user.id,accessToken)});
+        }
+        if(path==="/api/saas/blogger/disconnect" && method==="POST") {
+          await ensureUserBloggerTables(env);
+          await env.DB.prepare("DELETE FROM saas_blogger_accounts WHERE user_id=?").bind(user.id).run();
+          await env.DB.prepare("DELETE FROM saas_blogger_blog_map WHERE user_id=?").bind(user.id).run();
+          await env.DB.prepare("DELETE FROM saas_blogger_states WHERE user_id=?").bind(user.id).run();
+          return response({success:true,connected:false});
+        }
+        if(path==="/api/saas/blogger/drafts" && method==="POST") {
+          await ensureUserBloggerTables(env);
+          const data=await request.json(),draftId=Number(data.draft_id);
+          if(!Number.isInteger(draftId)||draftId<1) return response({error:"Choose a saved article first."},400);
+          const draft=await env.DB.prepare("SELECT * FROM drafts WHERE id=? AND owner_id=?").bind(draftId,user.id).first();
+          if(!draft) return response({error:"Saved article was not found in your account."},404);
+          const blog=await env.DB.prepare("SELECT id,name,url FROM blogs WHERE id=? AND owner_id=?").bind(draft.blog_id,user.id).first();
+          if(!blog) return response({error:"The article's website is not available in your account."},404);
+          const accessToken=await userBloggerAccessToken(env,user.id);
+          let mapping=await env.DB.prepare("SELECT * FROM saas_blogger_blog_map WHERE user_id=? AND local_blog_id=?").bind(user.id,blog.id).first();
+          if(!mapping) {
+            await syncUserBloggerBlogs(env,user.id,accessToken);
+            mapping=await env.DB.prepare("SELECT * FROM saas_blogger_blog_map WHERE user_id=? AND local_blog_id=?").bind(user.id,blog.id).first();
+          }
+          if(!mapping) return response({error:"This website was not found in the connected Google account. Connect the Google account that owns this Blogger site, then Sync Blogger Blogs."},409);
+          const labels=clean(draft.category,180).split(",").map(x=>x.trim()).filter(Boolean).slice(0,20);
+          const postRes=await fetch("https://www.googleapis.com/blogger/v3/blogs/"+encodeURIComponent(mapping.blogger_blog_id)+"/posts/?isDraft=true",{
+            method:"POST",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json"},
+            body:JSON.stringify({kind:"blogger#post",title:clean(draft.title,300),content:safeArticleHTML(draft.content),labels})
+          });
+          const post=await postRes.json();
+          if(!postRes.ok) return response({error:post.error?.message||"Blogger draft creation failed."},502);
+          return response({success:true,status:"draft",published:false,blogger_post_id:post.id,url:post.url||"",blog_name:blog.name,message:"Article was saved as a Blogger draft. It has not been published."},201);
+        }
+
         if (path === "/api/saas/blogs" && method === "GET") {
           const rows = await env.DB.prepare("SELECT id,name,url,created_at FROM blogs WHERE owner_id=? ORDER BY id DESC").bind(user.id).all();
           return response({blogs:rows.results || []});
@@ -868,7 +1005,7 @@ export default {
           }
         }
         if(path==="/api/saas/blogger/status" && method==="GET") {
-          return response({connected:false,available:false,message:"Connect your own Blogger account will be enabled after per-user Google OAuth is completed."});
+          await ensureUserBloggerTables(env); const account=await env.DB.prepare("SELECT email,updated_at FROM saas_blogger_accounts WHERE user_id=?").bind(user.id).first(); return response({connected:!!account,available:true,email:account?.email||"",connected_at:account?.updated_at||""});
         }
         return response({error:"SaaS route not found."},404);
       } catch(error) {
