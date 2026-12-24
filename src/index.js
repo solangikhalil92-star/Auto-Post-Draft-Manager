@@ -258,6 +258,8 @@ async function decryptRefreshToken(value, secret) {
   const clear = await crypto.subtle.decrypt({name:"AES-GCM",iv:all.slice(0,12)},key,all.slice(12));
   return new TextDecoder().decode(clear);
 }
+function googleClientId(env) { return googleClientId(env) || env.BLOGGER_CLIENT_ID || ""; }
+function googleClientSecret(env) { return googleClientSecret(env) || env.BLOGGER_CLIENT_SECRET || ""; }
 function googleRedirectUri(request, env) {
   return env.GOOGLE_REDIRECT_URI || new URL(request.url).origin + "/oauth/google/callback";
 }
@@ -270,8 +272,8 @@ async function bloggerAccessToken(env) {
     method:"POST",
     headers:{"Content-Type":"application/x-www-form-urlencoded"},
     body:new URLSearchParams({
-      client_id:env.GOOGLE_CLIENT_ID,
-      client_secret:env.GOOGLE_CLIENT_SECRET,
+      client_id:googleClientId(env),
+      client_secret:googleClientSecret(env),
       refresh_token:refresh,
       grant_type:"refresh_token"
     })
@@ -549,7 +551,7 @@ function googleLoginRedirect(url,clear=false){const h=new Headers({Location:url,
 function googleLoginErrorRedirect(env,reason){const u=new URL(googleLoginDashboardUrl(env));u.searchParams.set("google_error",reason);return googleLoginRedirect(u.toString(),true)}
 async function handleGoogleLoginCallback(request,env){
  try{
-  if(!env.DB||!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET)return googleLoginErrorRedirect(env,"setup_incomplete");
+  if(!env.DB||!googleClientId(env)||!googleClientSecret(env))return googleLoginErrorRedirect(env,"setup_incomplete");
   await ensureSaaSAuthTables(env);await ensureGoogleLoginSchema(env);
   const u=new URL(request.url),state=u.searchParams.get("state")||"",code=u.searchParams.get("code")||"";
   const c=(request.headers.get("Cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("apdm_google_state=")),browserState=c?c.slice(18):"";
@@ -557,7 +559,7 @@ async function handleGoogleLoginCallback(request,env){
   const saved=await env.DB.prepare("DELETE FROM google_login_states WHERE state_hash=? RETURNING created_at").bind(await hashSessionToken(state)).first();
   const age=saved?Date.now()-Date.parse(saved.created_at):Infinity;
   if(!saved||!Number.isFinite(age)||age<0||age>600000)return googleLoginErrorRedirect(env,"state_expired");
-  const tr=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:googleLoginRedirectUri(request,env),grant_type:"authorization_code"})});
+  const tr=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code,client_id:googleClientId(env),client_secret:googleClientSecret(env),redirect_uri:googleLoginRedirectUri(request,env),grant_type:"authorization_code"})});
   const td=await tr.json();if(!tr.ok||!td.access_token)return googleLoginErrorRedirect(env,"token_exchange_failed");
   const pr=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+td.access_token}});
   if(!pr.ok)return googleLoginErrorRedirect(env,"profile_lookup_failed");
@@ -626,7 +628,7 @@ export default {
         service: APP_NAME,
         version: "3.0.0",
         database: env.DB ? "configured" : "pending",
-        bloggerOAuth: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_ENCRYPTION_KEY ? "configured" : "needs_setup",
+        bloggerOAuth: googleClientId(env) && googleClientSecret(env) && env.TOKEN_ENCRYPTION_KEY ? "configured" : "needs_setup",
         autoPublishing: false,
         message: "Draft-only management system"
       });
@@ -637,7 +639,7 @@ export default {
 
     if (path === "/oauth/google/callback" && method === "GET") {
       try {
-        if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
+        if (!env.DB || !googleClientId(env) || !googleClientSecret(env) || !env.TOKEN_ENCRYPTION_KEY) {
           return new Response("OAuth setup incomplete. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY.",{status:503});
         }
         await ensureBloggerTables(env);
@@ -654,7 +656,7 @@ export default {
           method:"POST",
           headers:{"Content-Type":"application/x-www-form-urlencoded"},
           body:new URLSearchParams({
-            code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,
+            code,client_id:googleClientId(env),client_secret:googleClientSecret(env),
             redirect_uri:googleRedirectUri(request,env),grant_type:"authorization_code"
           })
         });
@@ -687,10 +689,10 @@ export default {
         await ensureSaaSAuthTables(env);
 
         if(path==="/api/auth/google/start"&&method==="GET"){
-          if(!env.GOOGLE_CLIENT_ID||!env.GOOGLE_CLIENT_SECRET)return response({error:"Google sign-in is not configured."},503);
+          if(!googleClientId(env)||!googleClientSecret(env))return response({error:"Google sign-in is not configured."},503);
           await ensureGoogleLoginSchema(env);
           const state=googleRandomToken();await env.DB.prepare("INSERT INTO google_login_states (state_hash,created_at) VALUES (?,?)").bind(await hashSessionToken(state),new Date().toISOString()).run();
-          const g=new URL("https://accounts.google.com/o/oauth2/v2/auth");g.searchParams.set("client_id",env.GOOGLE_CLIENT_ID);g.searchParams.set("redirect_uri",googleLoginRedirectUri(request,env));g.searchParams.set("response_type","code");g.searchParams.set("scope","openid email profile");g.searchParams.set("state",state);g.searchParams.set("prompt","select_account");
+          const g=new URL("https://accounts.google.com/o/oauth2/v2/auth");g.searchParams.set("client_id",googleClientId(env));g.searchParams.set("redirect_uri",googleLoginRedirectUri(request,env));g.searchParams.set("response_type","code");g.searchParams.set("scope","openid email profile");g.searchParams.set("state",state);g.searchParams.set("prompt","select_account");
           const h=new Headers({Location:g.toString(),"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});h.append("Set-Cookie","apdm_google_state="+state+"; Path=/oauth/google/login/callback; Max-Age=600; Secure; HttpOnly; SameSite=Lax");return new Response(null,{status:302,headers:h});
         }
         if(path==="/api/auth/google/exchange"&&method==="POST"){
@@ -1046,18 +1048,18 @@ export default {
         await ensureBloggerTables(env);
         const auth = await env.DB.prepare("SELECT email FROM blogger_auth WHERE id=1").first();
         const mapped = await env.DB.prepare("SELECT COUNT(*) AS total FROM blogger_blog_map").first();
-        return response({connected:!!auth,email:auth && auth.email || "",mapped_blogs:Number(mapped && mapped.total || 0),configured:!!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_ENCRYPTION_KEY)});
+        return response({connected:!!auth,email:auth && auth.email || "",mapped_blogs:Number(mapped && mapped.total || 0),configured:!!(googleClientId(env) && googleClientSecret(env) && env.TOKEN_ENCRYPTION_KEY)});
       }
 
       if (path === "/api/blogger/connect" && method === "POST") {
-        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
+        if (!googleClientId(env) || !googleClientSecret(env) || !env.TOKEN_ENCRYPTION_KEY) {
           return response({error:"Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY Worker secrets first."},503);
         }
         await ensureBloggerTables(env);
         const state = crypto.randomUUID();
         await env.DB.prepare("INSERT INTO blogger_oauth_state (state,created_at) VALUES (?,?)").bind(state,new Date().toISOString()).run();
         const params = new URLSearchParams({
-          client_id:env.GOOGLE_CLIENT_ID,
+          client_id:googleClientId(env),
           redirect_uri:googleRedirectUri(request,env),
           response_type:"code",
           scope:"https://www.googleapis.com/auth/blogger openid email",
