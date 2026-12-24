@@ -221,8 +221,8 @@ function stripModelSuppliedImages(value) {
   // Article models sometimes ignore image instructions and return stock/Unsplash URLs.
   // Only server-generated Cloudflare Images URLs may be inserted later by the image pipeline.
   return safeArticleHTML(value)
-    .replace(/<figure\\b[^>]*>[\\s\\S]*?<\\/figure>/gi, "")
-    .replace(/<img\\b[^>]*\\/?\\s*>/gi, "");
+    .replace(/<figure\b[^>]*>[\s\S]*?<\/figure>/gi, "")
+    .replace(/<img\b[^>]*\/?\s*>/gi, "");
 }
 
 function safeArticleHTML(value) {
