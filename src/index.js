@@ -341,79 +341,85 @@ async function createBloggerDraft(env, data) {
 
 async function generateImageAssets(env, suggestions, articleContext = {}) {
   if (!env.CF_ACCOUNT_ID || !env.CF_IMAGES_TOKEN) {
-    return {status:"not_configured",images:[],message:"Set CF_ACCOUNT_ID and CF_IMAGES_TOKEN to enable generated image files and public hosting."};
+    return {status:"not_configured",images:[],message:"Pollinations image generation is ready, but Cloudflare Images hosting requires CF_ACCOUNT_ID and CF_IMAGES_TOKEN Worker secrets."};
   }
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return {status:"ai_binding_missing",images:[],message:"Workers AI binding AI is missing. Configure the AI binding in Cloudflare Worker settings."};
-  }
-  const list = (Array.isArray(suggestions) ? suggestions : []).slice(0,4);
+  const list = (Array.isArray(suggestions) ? suggestions : []).slice(0,1);
   if (!list.length) return {status:"no_prompts",images:[],message:"Article generator returned no image prompts. Check image_suggestions in the generation response."};
-  const images = await Promise.all(list.map(async (item,index) => {
+
+  // Pollinations Classic is the no-key route. Its documented limit is one image
+  // per 45 seconds per source IP, so generate sequentially and only request one
+  // image per article to avoid parallel 402 rate-limit failures.
+  const images = [];
+  for (let index=0; index<list.length; index++) {
+    const item=list[index] || {};
     try {
       const imageBrief = [
-        "Create one polished original AI digital DRAWING / illustrated editorial poster, not a photograph or stock photo. Match this visual style: vivid professional semi-realistic cartoon portrait illustration, bold clean linework, smooth painterly shading, expressive recognizable subject, cinematic studio lighting, rich blue-and-gold color palette, dramatic film-set atmosphere, detailed background props, polished magazine-cover composition. Use this illustrated drawing style consistently for every article image, adapting the subject and scene to the exact topic and section.",
+        "Create one polished original AI digital DRAWING / illustrated editorial poster, not a photograph or stock photo. Use vivid professional semi-realistic cartoon illustration, bold clean linework, smooth painterly shading, cinematic studio lighting, rich blue-and-gold palette, detailed topic-specific background, polished magazine-cover composition.",
         "WEBSITE NICHE: " + clean(articleContext.niche || "Not specified",240) + ".",
         "EXACT ARTICLE TOPIC: " + clean(articleContext.topic || "Not specified",300) + ".",
         "ARTICLE TITLE: " + clean(articleContext.title || "",300) + ".",
         "ARTICLE CATEGORY: " + clean(articleContext.category || "",160) + ".",
         "THIS IMAGE'S SECTION: " + clean(item.section_topic || item.placement || articleContext.topic || "",300) + ".",
         "IMAGE ALT DESCRIPTION: " + clean(item.alt || "",240) + ".",
-        "VISUAL TYPE: " + clean(item.visual_type || "editorial illustration",120) + ".",
         "SECTION-SPECIFIC VISUAL BRIEF: " + clean(item.prompt || "",900) + ".",
-        "NICHE VISUAL MATCH: For Bollywood articles, make the image unmistakably film-entertainment related and specific to the named movie, celebrity, trailer, event or article section; do not create generic news imagery. For Urdu poetry, create an appropriate literary/poetic scene that matches the exact verse, theme, emotion and section (such as calligraphy-free poetry book, ink pen, moonlit setting, symbolic romantic/sad imagery); never use Bollywood celebrity or unrelated news visuals.",
-        "The illustration must visibly represent the exact article topic and this section, not merely the broad website niche. Use topic-recognizable subjects, objects, setting and visual details. Do not substitute a generic image, unrelated subject, or generic industry icon. If the topic names a specific real-world subject, depict that subject accurately without inventing identifying details.",
-        "Use the same polished colorful digital-drawing style as a cinematic celebrity/film-set illustration: strong visual storytelling, bold outlines, smooth shading, professional lighting, and topic-specific scene details. Keep the image visually appealing and article-ready. No text, letters, logos, watermarks, borders, collages, or image grids."
-      ].join("\\n");
-      const output = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-        prompt:clean(imageBrief,1800),
-        steps:4
-      });
-      let bytes;
-      if (output instanceof ArrayBuffer) bytes = new Uint8Array(output);
-      else if (output && output.image instanceof ArrayBuffer) bytes = new Uint8Array(output.image);
-      else if (output && typeof output.image === "string") bytes = base64Bytes(output.image);
-      else if (output instanceof Uint8Array) bytes = output;
-      else throw new Error("Image model returned an unsupported format.");
-      // Flux commonly returns PNG bytes; detect signature instead of mislabeling them as JPEG.
-      let mime = "image/png";
-      let extension = ".png";
-      if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-        mime = "image/jpeg";
-        extension = ".jpg";
-      } else if (!(bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
-        throw new Error("Workers AI image output is not a recognized PNG or JPEG file (bytes: " + bytes.length + ").");
+        "For Bollywood articles, make the image unmistakably film-entertainment related and specific to the named movie, celebrity, trailer, event or section. For Urdu poetry, create a literary scene matching the exact theme and emotion. Do not invent identifying details.",
+        "No captions, text, letters, logos, borders, collages or image grids."
+      ].join("\n");
+
+      const imageUrl="https://image.pollinations.ai/prompt/"+encodeURIComponent(clean(imageBrief,1800))+"?width=768&height=432";
+      const imageResponse=await fetch(imageUrl,{method:"GET",redirect:"follow"});
+      const contentType=String(imageResponse.headers.get("content-type")||"").toLowerCase();
+      if (!imageResponse.ok) {
+        const detail=await imageResponse.text();
+        if (imageResponse.status===402) throw new Error("Pollinations free image limit reached (one image per 45 seconds per IP). Retry after the provider's Retry-After delay.");
+        throw new Error("Pollinations image request failed HTTP "+imageResponse.status+": "+clean(detail,240));
       }
-      const form = new FormData();
-      form.append("file",new Blob([bytes],{type:mime}),"apdm-" + Date.now() + "-" + index + extension);
-      form.append("metadata",JSON.stringify({alt:item.alt || "",source:"Auto Post Draft Manager"}));
-      const upload = await fetch("https://api.cloudflare.com/client/v4/accounts/" + env.CF_ACCOUNT_ID + "/images/v1",{
+      if (!contentType.startsWith("image/")) {
+        const detail=await imageResponse.text();
+        throw new Error("Pollinations did not return an image (content-type: "+(contentType||"unknown")+"): "+clean(detail,240));
+      }
+      const bytes=new Uint8Array(await imageResponse.arrayBuffer());
+      if (!bytes.length) throw new Error("Pollinations returned an empty image file.");
+      let mime=contentType.split(";")[0].trim();
+      let extension=mime==="image/jpeg"?".jpg":mime==="image/webp"?".webp":".png";
+      if (mime!=="image/png" && mime!=="image/jpeg" && mime!=="image/webp") {
+        throw new Error("Pollinations returned an unsupported image format: "+mime);
+      }
+
+      const form=new FormData();
+      form.append("file",new Blob([bytes],{type:mime}),"apdm-pollinations-"+Date.now()+"-"+index+extension);
+      form.append("metadata",JSON.stringify({alt:item.alt||"",source:"Auto Post Draft Manager",provider:"Pollinations AI"}));
+      const upload=await fetch("https://api.cloudflare.com/client/v4/accounts/"+env.CF_ACCOUNT_ID+"/images/v1",{
         method:"POST",
-        headers:{Authorization:"Bearer " + env.CF_IMAGES_TOKEN},
+        headers:{Authorization:"Bearer "+env.CF_IMAGES_TOKEN},
         body:form
       });
-      const rawUpload = await upload.text();
-      let data = {};
-      try { data = rawUpload ? JSON.parse(rawUpload) : {}; } catch {}
+      const rawUpload=await upload.text();
+      let data={};
+      try { data=rawUpload?JSON.parse(rawUpload):{}; } catch {}
       if (!upload.ok || !data.success) {
-        const detail = (data.errors || []).map(e => e.message || e.code).filter(Boolean).join("; ");
-        throw new Error("Cloudflare Images upload HTTP " + upload.status + ": " + (detail || rawUpload.slice(0,400) || "Upload failed."));
+        const detail=(data.errors||[]).map(e=>e.message||e.code).filter(Boolean).join("; ");
+        throw new Error("Cloudflare Images upload HTTP "+upload.status+": "+(detail||clean(rawUpload,300)||"Upload failed."));
       }
-      const variants = data.result && Array.isArray(data.result.variants) ? data.result.variants : [];
-      const publicUrl = variants.find(v=>v.startsWith("https://imagedelivery.net/")) || variants[0];
-      if (!publicUrl || !publicUrl.startsWith("https://imagedelivery.net/")) throw new Error("Upload completed but Cloudflare returned no valid public image URL.");
-      // Do not HEAD-check Cloudflare delivery URLs: image delivery/custom variants can reject HEAD
-      // even when normal browser GET rendering works. Verify the URL shape and trust the Images API upload result.
-      let delivery;
-      try { delivery = new URL(publicUrl); } catch { throw new Error("Cloudflare Images returned a malformed delivery URL."); }
-      if (delivery.protocol !== "https:" || delivery.hostname !== "imagedelivery.net" || !delivery.pathname.split("/").filter(Boolean).length) {
+      const variants=data.result&&Array.isArray(data.result.variants)?data.result.variants:[];
+      const publicUrl=variants.find(v=>String(v).startsWith("https://imagedelivery.net/"))||variants[0];
+      if (!publicUrl || !String(publicUrl).startsWith("https://imagedelivery.net/")) {
+        throw new Error("Cloudflare upload completed but no public image delivery URL was returned.");
+      }
+      const delivery=new URL(publicUrl);
+      if (delivery.protocol!=="https:" || delivery.hostname!=="imagedelivery.net" || !delivery.pathname.split("/").filter(Boolean).length) {
         throw new Error("Cloudflare Images returned an invalid public delivery URL.");
       }
-      return {success:true,url:delivery.href,alt:item.alt || item.section_topic || articleContext.topic || "Article illustration",placement:item.placement || "",section_topic:item.section_topic || "",mime_type:mime,image_id:data.result.id};
-    } catch (error) {
-      return {success:false,error:error.message,alt:item.alt || "",placement:item.placement || ""};
+      images.push({success:true,url:delivery.href,alt:item.alt||item.section_topic||articleContext.topic||"Article illustration",placement:item.placement||"",section_topic:item.section_topic||"",mime_type:mime,image_id:data.result.id,provider:"Pollinations AI"});
+    } catch(error) {
+      images.push({success:false,error:clean(error&&error.message||error||"Image generation failed.",500),alt:item.alt||"",placement:item.placement||"",provider:"Pollinations AI"});
     }
-  }));
-  return {status:images.some(x=>x.success)?"generated":"failed",images,message:images.filter(x=>x.success).length + " of " + images.length + " images generated."};
+  }
+  return {
+    status:images.some(x=>x.success)?"generated":"failed",
+    images,
+    message:images.filter(x=>x.success).length+" of "+images.length+" image generated using Pollinations AI. The free classic endpoint may add a Pollinations watermark and is rate-limited to one image per 45 seconds per IP."
+  };
 }
 
 const AI_MODEL = "@cf/openai/gpt-oss-20b";
