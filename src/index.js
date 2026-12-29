@@ -45,10 +45,14 @@ function nicheFor(blog) {
       niche: "Bollywood and entertainment",
       category: "Bollywood, Celebrities, Movies, Reviews, Trailers, OTT, Box Office",
       queries: [
-        "Bollywood latest news",
-        "Indian actors and celebrities",
-        "upcoming Bollywood movies",
-        "OTT releases and movie reviews"
+        "Bollywood latest industry news",
+        "Bollywood movie announcements trailers first looks",
+        "Bollywood awards winners nominations ceremonies",
+        "Bollywood songs music videos chart hits",
+        "Bollywood celebrity fashion red carpet events",
+        "Bollywood actors actresses interviews achievements",
+        "Bollywood OTT releases streaming premieres",
+        "Bollywood box office reviews casting directors"
       ]
     };
   }
@@ -128,21 +132,29 @@ async function getResearchIdeas(blog, requestedHours = 10) {
     {hl:"en-PH",gl:"PH",ceid:"PH:en",name:"Philippines"}
   ];
   const categoryQueries = isBollywood ? [
-    ["Bollywood News","Bollywood latest news Hindi film industry"],
-    ["Bollywood Celebrities","Bollywood actor actress celebrity news"],
-    ["Movies & Releases","upcoming Bollywood Hindi movies release announcement"],
-    ["Trailers & Teasers","Bollywood movie trailer teaser released"],
-    ["OTT Releases","Hindi Bollywood OTT releases Netflix Prime streaming"],
-    ["Box Office","Bollywood box office collection latest"],
-    ["Movie Reviews","Bollywood Hindi movie review released"],
-    ["Celebrity Trending","Bollywood celebrity viral news social media"]
+    ["Bollywood Industry News","Bollywood Hindi film industry latest developments announcements"],
+    ["Movies & Upcoming Releases","Bollywood Hindi movie upcoming release date announcement cast director"],
+    ["Trailers, Teasers & First Looks","Bollywood film trailer teaser poster first look character reveal"],
+    ["Awards & Achievements","Bollywood awards winners nominations Filmfare National Film Awards actors"],
+    ["Songs & Music Releases","Bollywood new song music video soundtrack playback singer composer release"],
+    ["Hit Songs & Music Charts","Bollywood song hit chart trending music video views"],
+    ["Celebrity Fashion & Red Carpet","Bollywood celebrities fashion red carpet best dressed outfit look"],
+    ["Celebrity Events & Appearances","Bollywood stars celebrity event appearance premiere gala festival"],
+    ["Actors & Actresses","Bollywood actor actress interview statement career announcement achievement"],
+    ["OTT Releases & Streaming","Bollywood Hindi film OTT release Netflix Prime Video JioHotstar streaming"],
+    ["Box Office & Collections","Bollywood box office collection opening weekend blockbuster"],
+    ["Movie Reviews & Audience Response","Bollywood Hindi movie review audience reaction performance"],
+    ["Dance Numbers & Music Videos","Bollywood dance number song video choreography performance"],
+    ["Casting, Directors & Production","Bollywood film casting director producer production announcement"],
+    ["Behind the Scenes & Promotions","Bollywood movie behind the scenes making promotional campaign"]
   ] : niche.niche === "General news and current affairs" ? [
     ["Pakistan Breaking News","Pakistan latest breaking news"],["Pakistan Politics","Pakistan politics government parliament"],["Pakistan Economy","Pakistan economy business inflation"],["World News","world international breaking news"],["Technology & AI","technology artificial intelligence latest news"],["Cricket & Sports","Pakistan cricket sports latest news"],["Entertainment","Pakistan entertainment celebrities dramas"],["Current Affairs","Pakistan current affairs today"]
   ] : niche.niche === "Urdu poetry and literature" ? [
     ["Urdu Poetry","Urdu poetry latest popular ghazal"],["Urdu Shayari","Urdu shayari mohabbat sad poetry"],["Urdu Poets","Urdu poets literary news works"],["Poetry & Literature","South Asian poetry literature books"]
   ] : niche.queries.slice(0,8).map(q=>[niche.category || "Website niche",q]);
   const inWindow = item => item.publishedAt && item.publishedAt >= cutoff && item.publishedAt <= now;
-  const entertainmentMatch = /bollywood|hindi cinema|hindi film|indian cinema|movie|movies|film|films|actor|actress|celebrity|celebrities|star|director|trailer|teaser|box office|ott|netflix|prime video|streaming|entertainment|filmfare|award|ranbir|alia|shah rukh|salman|deepika|ranveer|akshay|katrina|hrithik|aamir|kareena|kiara|prabhas|tollywood|kollywood/i;
+  // Broad enough to cover Hindi-film industry stories, without accepting generic entertainment headlines.
+  const entertainmentMatch = /bollywood|hindi cinema|hindi film|hindi movie|filmfare|national film award|iifa|zee cine|screen award|star screen|ranbir kapoor|alia bhatt|shah rukh khan|srk|salman khan|deepika padukone|ranveer singh|akshay kumar|katrina kaif|hrithik roshan|aamir khan|kareena kapoor|kiara advani|kartik aaryan|kriti sanon|shahid kapoor|varun dhawan|ajay devgn|vicky kaushal|triptii dimri|janhvi kapoor|ananya panday|sidharth malhotra|yash raj|dharma productions|t-series|maddock films|sanjay leela bhansali/i;
 
   // Fetch source feeds concurrently so topic search does not wait for each RSS request serially.
   const trendsResults = await Promise.all(regions.map(async region => {
